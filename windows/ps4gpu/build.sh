@@ -100,7 +100,7 @@ for n in $SHIM; do echo "A driver/shim/$n.c" >> "$LIST"; done
 for n in $SHIMGFX; do echo "G driver/shim/$n.c" >> "$LIST"; done
 for n in $IMPORT; do echo "I driver/amdgpu-import/$n.c" >> "$LIST"; done
 for f in $(cut -d' ' -f2 "$LIST"); do [ -f "$f" ] || die "upstream source $f is missing"; done
-[ "$(cut -d' ' -f2 "$LIST" | xargs -n1 basename | sort | uniq -d | wc -l)" = 0 ] || die "two sources share a name"
+[ "$(cut -d' ' -f2 "$LIST" | xargs -n1 basename | sort | uniq -d | wc -l | tr -d " ")" = 0 ] || die "two sources share a name"
 
 echo "compile: $(wc -l < "$LIST") files from $AMDGPU_WDDM ($(up rev-parse --short HEAD))"
 export FLAGS OBJ

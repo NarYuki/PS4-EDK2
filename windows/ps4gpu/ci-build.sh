@@ -55,7 +55,7 @@ checkout ref/dxvk-engine/src dxvk 9a9a8872d6136193f49dcd06fce79323759aa022
 checkout ref/vkd3d-engine/src vkd3d-proton 6e3e7afa004a374984b583746fe4d1f243ac5cde
 for arch in x64 x86; do ARCH=$arch ./umd/build-radv.sh; done
 ./umd/build-desktop.sh cpu
-checkout mesa-wddm/radv5 mesa-amdgpu-wddm 757ef976b1447208be4638c9ea485e5bdd1648f5
+checkout mesa-wddm/radv5 mesa-amdgpu-wddm d965c98c4d81e6a31d9b2aa25e5322b278637e85
 for arch in x64 x86; do
   HOSTED=1 ARCH=$arch MESA="$mesa/radv5" OUT="$mesa/build5" ./umd/build-radv.sh
 done
