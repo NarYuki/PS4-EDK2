@@ -829,7 +829,8 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 				__asm__ volatile("cli; hlt");
 		}
 	}
-	icc_led(0, 0, 0xff);   /* orange: phase4 active */
+	/* icc_led(0, 0, 0xff) (orange: phase4 active) is off for now: right after the kexec it faulted (#GP on the
+	 * first ICC register read) on 2 of 3 boots.  The dev loader never touched ICC on a normal boot. */
 	/* Warm: an OS ran.  Cold: Orbis' GPU state survives the kexec loader's
 	 * partial reset (amdgpu then sees SDMA "illegal instruction" and fence
 	 * timeouts).  Either way, bring the GPU / southbridge to a clean state;
