@@ -22,10 +22,10 @@ global ASM_PFX(WatchKern)
 global ASM_PFX(WatchNmi)
 global ASM_PFX(WatchBm)
 global ASM_PFX(WatchBspId)
-global ASM_PFX(WatchUart)
 global ASM_PFX(WatchPm32Entry)
 global ASM_PFX(WatchLm64Entry)
 
+%define UART      0xD0340000
 %define CFG_MAX   48
 
 ASM_PFX(WatchStart):
@@ -310,7 +310,7 @@ PatchStub:
 Putc:
     push    rdx
     push    rdi
-    mov     rdi, [ASM_PFX(WatchUart)]
+    mov     rdi, UART
 .p:
     mov     edx, [rdi + 0x14]              ; LSR (32-bit register stride)
     test    edx, 0x20
@@ -389,8 +389,6 @@ ASM_PFX(WatchBm):
     dq      0
 ASM_PFX(WatchBspId):
     dq      0
-ASM_PFX(WatchUart):
-    dq      0xD0340000                  ; console UART (Ps4SbGetUartBase, set by Ps4WatchDxe)
 ASM_PFX(WatchKern):
     times   (16 + 4 * 8) db 0
 ASM_PFX(WatchEnd):

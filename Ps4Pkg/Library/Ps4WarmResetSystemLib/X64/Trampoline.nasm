@@ -1,7 +1,7 @@
 ;------------------------------------------------------------------------------
 ; PS4 warm-reset trampoline. Copied into an EfiRuntimeServicesCode page and
 ; called (MS x64 ABI) as:
-;   Trampoline (Cr3 = RCX, Entry = RDX, BootParams = R8, Action = R9, Uart = [rsp + 40])
+;   Trampoline (Cr3 = RCX, Entry = RDX, BootParams = R8, Action = R9)
 ; Cr3 maps this page at its current virtual address and identity-maps the
 ; low 16 GiB. Uses no stack after the CR3 switch.
 ;
@@ -17,7 +17,6 @@ global ASM_PFX(Ps4WarmTrampolineEnd)
 ASM_PFX(Ps4WarmTrampoline):
     cli
     mov     r10, rdx                    ; loader entry (physical)
-    mov     r11, [rsp + 40]             ; console UART (5th argument; the stack is gone after the CR3 switch)
     mov     cr3, rcx                    ; our page tables
     mov     eax, 0x54585350             ; 'PSXT': a running PS4 hypervisor leaves SVM here
     cpuid                               ; (plain CPUID otherwise; keeps r8-r10)
@@ -31,7 +30,7 @@ ASM_PFX(Ps4WarmTrampoline):
     mov     dword [rax], 0
     dec     ecx
     jnz     .eoi
-    mov     rax, r11                    ; debug breadcrumb 'T' -> UART THR
+    mov     eax, 0xD0340000             ; debug breadcrumb 'T' -> UART THR
     mov     dword [rax], 0x54
     mov     rdx, r9                     ; conversion status digit ('0'+bits 8..15)
     shr     rdx, 8
@@ -50,10 +49,10 @@ ASM_PFX(Ps4WarmTrampoline):
     pause
     dec     ecx
     jnz     .wait
-    mov     rax, r11                    ; breadcrumb 'I' (APs sent INIT)
+    mov     eax, 0xD0340000             ; breadcrumb 'I' (APs sent INIT)
     mov     dword [rax], 0x49
     mov     rsi, r8                     ; boot_params
     mov     rdx, r9                     ; action
     mov     rdi, 0x5453524D52415734     ; PS4_WARM_MAGIC
-    jmp     r10                         ; r11 = console UART, for phase4's first breadcrumb
+    jmp     r10
 ASM_PFX(Ps4WarmTrampolineEnd):

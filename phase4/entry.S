@@ -22,12 +22,10 @@ startup_64:
 	movabs	$0x5453524D52415734, %rax
 	cmp	%rax, %rdi
 	jne	1f
-	/* the warm-reset trampoline hands over the console UART in %r11 (Belize 0xD0340000, Baikal 0xC890E000) */
-	movq	%r11, %rax
-	shrq	$30, %rax		/* below 1 GiB: not a UART the trampoline passed */
+	movq	phase4_uart_base(%rip), %rax
+	test	%rax, %rax
 	jz	1f
-	movq	%r11, phase4_uart_base(%rip)
-	movl	$0x4C, (%r11)
+	movl	$0x4C, (%rax)
 1:
 	lea	stack_top(%rip), %rsp
 	mov	%rsi, %r12		/* boot_params */

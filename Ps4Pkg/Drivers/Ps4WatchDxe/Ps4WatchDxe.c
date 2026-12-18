@@ -19,7 +19,6 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
-#include <Library/Ps4SbLib.h>
 #include <Library/TimerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
@@ -29,7 +28,7 @@
 #include <Library/MemoryAllocationLib.h>
 
 extern UINT8  WatchStart[], WatchEnd[], WatchGdtrBase[], WatchPm32Off[], WatchBaseImm[];
-extern UINT8  WatchLm64Off[], WatchCr3[], WatchStack[], WatchCfg[], WatchRanges[], WatchKern[], WatchNmi[], WatchBm[], WatchBspId[], WatchUart[];
+extern UINT8  WatchLm64Off[], WatchCr3[], WatchStack[], WatchCfg[], WatchRanges[], WatchKern[], WatchNmi[], WatchBm[], WatchBspId[];
 
 #define WATCH_APIC_ID  7
 #define LAPIC          0xFEE00000ULL
@@ -45,7 +44,7 @@ STATIC UINT8      *mArea;      // page tables + stack
 
 #define OFF(sym)  ((UINTN)(sym) - (UINTN)WatchStart)
 
-STATIC UINT64  mRegs[] = {
+STATIC CONST UINT64  mRegs[] = {
   GPU + 0x1A00 * 4,     // GRPH_ENABLE
   GPU + 0x1A01 * 4,     // GRPH_CONTROL
   GPU + 0x1A04 * 4,     // GRPH_PRIMARY_SURFACE_ADDRESS
@@ -62,8 +61,8 @@ STATIC UINT64  mRegs[] = {
   0xF8008004ULL,        // ECAM 00:01.0 command/status
   0xF8008010ULL,        // ECAM 00:01.0 BAR0
   0xFC000018ULL,        // IOMMU control
-  0xD0382010ULL,        // HPET general config (bit0 = counter running); base set from Ps4SbGetHpetBase
-  0xD03820F0ULL,        // HPET main counter (low); idem
+  0xD0382010ULL,        // HPET general config (bit0 = counter running)
+  0xD03820F0ULL,        // HPET main counter (low)
   VRAM_FB,              // first framebuffer pixel
   VRAM_FB + (96 / 2) * 4 * 1920 + 48 * 4   // inside the EBS white square
 };
@@ -437,7 +436,6 @@ WatchReadyToBoot (
   }
 
   *(volatile UINT64 *)(mPage + OFF (WatchBm))  = (UINTN)mNmiSample;
-  *(volatile UINT64 *)(mPage + OFF (WatchUart)) = Ps4SbGetUartBase ();
   *(volatile UINT64 *)(mPage + OFF (WatchBspId)) = MmioRead32 ((UINTN)LAPIC + 0x20) >> 24;
   DEBUG ((DEBUG_INFO, "PS4 WATCH: BSP APIC id %d\n", MmioRead32 ((UINTN)LAPIC + 0x20) >> 24));   // bootmgfw load address seen last boot
   {
@@ -548,11 +546,6 @@ Ps4WatchDxeEntry (
   Cfg32    = (UINT32 *)(mPage + OFF (WatchCfg));
   Cfg32[0] = ARRAY_SIZE (mRegs);
   Cfg64    = (UINT64 *)(Cfg32 + 2);
-  for (UINTN R = 0; R < ARRAY_SIZE (mRegs); R++) {   // the HPET entries follow the southbridge (Baikal: BAR2 + 0x109000)
-    if ((mRegs[R] & ~0xFFFULL) == 0xD0382000ULL) {
-      mRegs[R] = Ps4SbGetHpetBase () + (mRegs[R] & 0xFFF);
-    }
-  }
   CopyMem (Cfg64, mRegs, sizeof (mRegs));
   Cfg64[ARRAY_SIZE (mRegs)]     = VRAM_FB;            // checksum the whole 1080p framebuffer
   Cfg64[ARRAY_SIZE (mRegs) + 1] = 1920 * 1080 * 4;

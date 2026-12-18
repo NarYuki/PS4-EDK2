@@ -27,6 +27,7 @@
 #define V_RSP        0x5D8
 #define V_RAX        0x5F8
 
+#define UART         0xD0340000ULL
 #define LAPIC        0xFEE00000ULL
 
 // GPR frame pushed by Hv.nasm after #VMEXIT (lowest address first)
