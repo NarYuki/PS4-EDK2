@@ -42,7 +42,8 @@ VOID
   IN UINT64  Cr3,
   IN UINT64  Entry,
   IN UINT64  BootParams,
-  IN UINT64  Action
+  IN UINT64  Action,
+  IN UINT64  Uart
   );
 
 extern UINT8  Ps4WarmTrampoline[];
@@ -57,6 +58,7 @@ STATIC VOID                 *mTramp;        // VA of the trampoline copy
 STATIC UINT64               mTrampPhys;
 STATIC EFI_EVENT            mVirtualEvent;
 STATIC UINTN                mUart = 0xD0340000;   // 8250 THR, MMIO32 (runtime-mapped)
+STATIC UINT64               mUartPhys = 0xD0340000;   // for the trampoline (identity-mapped there)
 STATIC BOOLEAN              mUartOk = TRUE;       // usable at the current address
 STATIC UINT8                mConvStatus;          // bit0 tables, bit1 tramp, bit2 uart converted
 
@@ -205,7 +207,7 @@ WarmEnter (
   Tramp = (PS4_WARM_TRAMPOLINE)(UINTN)Ps4WarmTrampoline;
   Crumb ('c');
   // conversion status rides in bits 8..15 of Action; the loader ignores them
-  Tramp (mTablesPhys, mInfo.EntryPhys, mInfo.BootParamsPhys, Action | ((UINT64)mConvStatus << 8));
+  Tramp (mTablesPhys, mInfo.EntryPhys, mInfo.BootParamsPhys, Action | ((UINT64)mConvStatus << 8), mUartPhys);
 }
 
 STATIC
@@ -327,6 +329,7 @@ Ps4WarmResetSystemLibConstructor (
 
   // let the OS map the UART for us (breadcrumbs at runtime)
   mUart  = (UINTN)Ps4SbGetUartBase ();
+  mUartPhys = mUart;
   Status = gDS->SetMemorySpaceAttributes (mUart, SIZE_4KB, EFI_MEMORY_UC | EFI_MEMORY_RUNTIME);
   DEBUG ((DEBUG_INFO, "PS4 warm reset: UART %lx runtime mapping: %r\n", (UINT64)mUart, Status));
 
