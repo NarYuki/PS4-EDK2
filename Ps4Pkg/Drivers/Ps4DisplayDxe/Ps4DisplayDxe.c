@@ -1,7 +1,7 @@
 /** @file
   PS4 display driver (UEFI driver model).
 
-  Binds to the Liverpool GPU (1002:9923, PCI display class). Start():
+  Binds to the PS4 GPU (1002:9920/9922/9923/9924, PCI display class; only 9923 tested). Start():
     1. ICC + MN864729 bridge bring-up (HDMI output, 1080p60)
     2. point DCE CRTC0 at a framebuffer at the start of VRAM
     3. create a child handle (GPU path + ACPI _ADR display node) with
@@ -50,7 +50,7 @@ Ps4DisplaySupported (
 
   Status = PciIo->Pci.Read (PciIo, EfiPciIoWidthUint32, 0, sizeof (Pci) / sizeof (UINT32), &Pci);
   if (!EFI_ERROR (Status)) {
-    if ((Pci.Hdr.VendorId != PS4_GPU_VENDOR_ID) || (Pci.Hdr.DeviceId != PS4_GPU_DEVICE_ID) || !IS_PCI_DISPLAY (&Pci)) {
+    if ((Pci.Hdr.VendorId != PS4_GPU_VENDOR_ID) || !PS4_GPU_IS_PS4 (Pci.Hdr.DeviceId) || !IS_PCI_DISPLAY (&Pci)) {
       Status = EFI_UNSUPPORTED;
     }
   }

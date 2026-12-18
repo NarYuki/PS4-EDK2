@@ -14,7 +14,12 @@
 #include <Library/FrameBufferBltLib.h>
 
 #define PS4_GPU_VENDOR_ID  0x1002
-#define PS4_GPU_DEVICE_ID  0x9923   // Liverpool, PS4 Slim CUH-2xxx
+#define PS4_GPU_DEVICE_ID  0x9923   // Liverpool, PS4 Slim CUH-2xxx (the only one tested)
+
+// Every PS4 APU's graphics function: Liverpool 9920 (original), 9922, 9923 (Slim), Gladius 9924 (Pro).
+// Only 9923 has been tested; the others are bound so that a console that is not a Slim gets a chance at a picture
+// instead of none (nothing else in the firmware drives the display).
+#define PS4_GPU_IS_PS4(Did)  (((Did) == 0x9920) || ((Did) == 0x9922) || ((Did) == 0x9923) || ((Did) == 0x9924))
 
 #define PS4_DISPLAY_SIGNATURE  SIGNATURE_32 ('P', 'S', '4', 'D')
 
