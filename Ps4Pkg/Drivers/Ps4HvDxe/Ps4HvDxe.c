@@ -25,7 +25,6 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/IoLib.h>
-#include <Library/Ps4SbLib.h>
 #include <Library/TimerLib.h>
 #include <Protocol/AcpiTable.h>
 #include <Protocol/AcpiSystemDescriptionTable.h>
@@ -1356,16 +1355,15 @@ HvReadyToBoot (
     mIoCore    = Cfg.HvIoCore && !mOneCpu;
     mDiskNmi   = Cfg.HvDiskNmi;
 
-    // ICC mailbox for the fan curve (Aeolia / Belize / Baikal) + dynamic UART
+    // ICC mailbox for the fan curve (Ps4IccLib's addresses)
     CopyMem (&mHvFan.Config, &Cfg, sizeof (Cfg));
     {
-      UINTN  FanRegs = 0;
-      UINTN  FanSpm  = 0;
+      UINT32  Glue = Cf8Read (0x14, 4, 0x20) & ~0xFu;
+      UINT32  Mem  = Cf8Read (0x14, 6, 0x24) & ~0xFu;
 
-      gHvUartMmio = Ps4SbGetUartBase ();
-      if (Ps4SbGetIccBases (&FanRegs, &FanSpm)) {
-        mHvFan.Regs = (UINT64)FanRegs;
-        mHvFan.Spm  = (UINT64)FanSpm;
+      if ((Glue != 0) && (Mem != 0)) {
+        mHvFan.Regs = (UINTN)Glue + 0x184000;
+        mHvFan.Spm  = (UINTN)Mem + 0x2C000;
       }
 
       mHvFan.TscPerSec = GetPerformanceCounterProperties (NULL, NULL);

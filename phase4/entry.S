@@ -22,9 +22,7 @@ startup_64:
 	movabs	$0x5453524D52415734, %rax
 	cmp	%rax, %rdi
 	jne	1f
-	movq	phase4_uart_base(%rip), %rax
-	test	%rax, %rax
-	jz	1f
+	movl	$0xD0340000, %eax
 	movl	$0x4C, (%rax)
 1:
 	lea	stack_top(%rip), %rsp
@@ -107,11 +105,8 @@ exc_common:
 	.globl irq_drain_stub
 irq_drain_stub:
 	push	%rax
-	movq	phase4_uart_base(%rip), %rax	/* breadcrumb: '+' straight to UART THR */
-	test	%rax, %rax
-	jz	2f
+	movl	$0xd0340000, %eax	/* breadcrumb: '+' straight to UART THR */
 	movl	$0x2b, (%rax)
-2:
 	movl	$0xfee000b0, %eax
 	movl	$0, (%rax)
 	lock incl drained_irqs(%rip)
