@@ -621,14 +621,13 @@ static void put_ascii(uint32_t v)
 	puts_(b);
 }
 
-static const char *sb_name(uint16_t d147, uint16_t d144)
+/* 00:14.4 (glue): the same IDs Ps4IccLib / Ps4SbLib go by */
+static const char *sb_name(uint16_t d144)
 {
-	if (d144 == PS4_PCI_DID_BAIKAL_PCIE)
-		return "Baikal";
-	switch (d147) {
-	case 0x90A4: return "Aeolia";
-	case 0x90CF: return "Belize";
-	case 0x90DE: return "Baikal";
+	switch (d144) {
+	case 0x90A1: return "Aeolia";
+	case 0x90CC: return "Belize";
+	case PS4_PCI_DID_BAIKAL_PCIE: return "Baikal";
 	}
 	return "unknown";
 }
@@ -696,7 +695,7 @@ static void porting_info(const struct e820e *e820, uint32_t n, uint64_t vram_mb)
 
 	{
 		uint16_t d144 = cfg_rd(0x14, 4, 0) >> 16, d147 = cfg_rd(0x14, 7, 0) >> 16;
-		puts_("sb     "); puts_(sb_name(d147, d144));
+		puts_("sb     "); puts_(sb_name(d144));
 		puts_("  14.4 "); hexn(d144, 4); puts_(" 14.7 "); hexn(d147, 4);
 		puts_("  glue BAR2 "); hexn(cfg_rd(0x14, 4, 0x18), 8);
 		puts_(" BAR4 "); hexn(cfg_rd(0x14, 4, 0x20), 8); puts_("\n");
