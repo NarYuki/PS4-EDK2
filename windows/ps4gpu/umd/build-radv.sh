@@ -29,7 +29,7 @@ MESA_COMMIT=3def864
 if [ "${HOSTED:-0}" = 1 ]; then
     # The hosted RADV of the D3D9/10/11/12 UMDs: NarYuki/mesa-amdgpu-wddm ps4-radv5, the exact tree the working
     # dev builds used (Mesa 27.0-devel). It already carries the host contract (policy v1 and v2, x86 layout,
-    # contract query), so no patch is applied to it. 757ef976 + patches rebuilt it wrongly (policy v1 refused).
+    # contract query), so patches/ is not applied to it; only patches-radv5/ (the retail-microcode fixes) is. 757ef976 + patches rebuilt it wrongly (policy v1 refused).
     MESA_COMMIT=d965c98c4d81e6a31d9b2aa25e5322b278637e85
 fi
 # ARCH=x86: the ICD of 32-bit processes (vulkan_radeon32.dll + radeon_icd32.json, VulkanDriverNameWow), built from
@@ -104,7 +104,8 @@ INI
 # 3. Build copy of the fork with our patches.
 SRC=$OUT/src
 # A copy made from other patches (or another base) is rebuilt from scratch, with its build directories.
-STAMP=$(cat "$HERE"/patches/*.patch 2>/dev/null | { echo "$MESA_COMMIT ${HOSTED:-0}"; cat; } | sha256sum | cut -c1-16)
+if [ "${HOSTED:-0}" = 1 ]; then PDIR=$HERE/patches-radv5; else PDIR=$HERE/patches; fi
+STAMP=$(cat "$PDIR"/*.patch 2>/dev/null | { echo "$MESA_COMMIT ${HOSTED:-0}"; cat; } | sha256sum | cut -c1-16)
 if [ -d "$SRC" ] && [ "$(cat "$SRC/.ps4-stamp" 2>/dev/null)" != "$STAMP" ]; then
     echo "patches changed: rebuilding $OUT"
     rm -rf "$SRC" "$OUT/build" "$OUT/build32"
@@ -112,13 +113,12 @@ fi
 if [ ! -d "$SRC" ]; then
     git clone -q --no-local --no-checkout "$MESA" "$SRC"
     git -C "$SRC" checkout -q "$MESA_COMMIT"
-    if [ "${HOSTED:-0}" != 1 ]; then
-        for p in "$HERE"/patches/*.patch; do
-            [ -f "$p" ] || continue
-            git -C "$SRC" apply --index "$p" || die "patch $(basename "$p") does not apply"
-            echo "applied $(basename "$p")"
-        done
-    fi
+    # hosted: d965c98 already carries patches-hosted/ (0005-0007); only patches-radv5/ goes on top
+    for p in "$PDIR"/*.patch; do
+        [ -f "$p" ] || continue
+        git -C "$SRC" apply --index "$p" || die "patch $(basename "$p") does not apply"
+        echo "applied $(basename "$p")"
+    done
     ln -s "$SUBP/zlib/subprojects/zlib-1.3.1" "$SRC/subprojects/zlib-1.3.1"
     ln -s "$SUBP/DirectX-Headers/subprojects/DirectX-Headers-1.0" "$SRC/subprojects/DirectX-Headers-1.0"
     echo "$STAMP" > "$SRC/.ps4-stamp"

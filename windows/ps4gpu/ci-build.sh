@@ -95,6 +95,14 @@ if ! test -d "$mesa/mesa/src/gallium/winsys/amdgpu/wddm"; then
   echo "::error::Missing PS4 radeonsi-wddm winsys sources for Gallium and OpenGL"
   exit 1
 fi
+# radeonsi and GL build the mesa checkout in place: our fixes (umd/patches-inplace/*.patch) on a clean tree.
+# build-radv.sh clones committed objects only, so these worktree changes never reach the radv copies.
+git -C "$mesa/mesa" restore --source=HEAD --staged --worktree -- src
+for p in "$PWD"/umd/patches-inplace/*.patch; do
+  [[ -f $p ]] || continue
+  git -C "$mesa/mesa" apply "$p"
+  echo "applied mesa/$(basename "$p")"
+done
 for arch in x64 x86; do
   ARCH=$arch ./umd/build-radeonsi.sh
   ARCH=$arch ./umd/build-gl.sh

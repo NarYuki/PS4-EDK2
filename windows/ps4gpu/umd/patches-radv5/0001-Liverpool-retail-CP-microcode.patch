@@ -1,0 +1,158 @@
+From: the ps4-uefi authors
+Subject: [PATCH] Liverpool on the retail (PS4-dumped) CP microcode
+
+The CP microcode dumped from a retail PS4 (ACPI PS4F) differs from the dev-kit microcode the driver was
+first brought up with. Found by disassembling both (f32dis) and comparing every packet handler:
+
+- SET_PREDICATION: the retail PFP implements only the ZPASS operation; BOOL64/BOOL32/PRIMCOUNT spin forever.
+  Other operations are emitted as ZPASS-less (op 0) on GFX7.
+- SURFACE_SYNC / ACQUIRE_MEM on the ME: with any DEST_BASE enable bit (0x287fc3) the retail ME waits for a
+  CS/PS/VS partial flush per bit and can deadlock against PFP_SYNC_ME. The DEST_BASE bits are dropped on GFX7
+  (CB/DB actions get a CACHE_FLUSH_AND_INV event instead).
+- DRAW_(INDEX_)INDIRECT_MULTI: the retail PFP only knows the old 6-dword packet; Mesa's 9-dword one desyncs
+  the ring. radv emits one DRAW_(INDEX_)INDIRECT per draw on GFX7 (SET_SH_REG for the draw id), radeonsi
+  turns has_draw_indirect_multi off, and drawIndirectCount / VK_*_draw_indirect_count are not exposed.
+- PIPELINESTAT_START/STOP: the kit ME also sets COMPUTE_PIPELINESTAT_ENABLE, the retail ME does not; it is
+  written from ac_emit_barrier on GFX7.
+
+All other differing handlers are equivalent for Mesa's use (umd/retail/README.md).
+---
+diff --git a/src/amd/common/ac_barrier.c b/src/amd/common/ac_barrier.c
+index d649c437922..6df18acf3c7 100644
+--- a/src/amd/common/ac_barrier.c
++++ b/src/amd/common/ac_barrier.c
+@@ -42,12 +42,16 @@ ac_emit_common_barrier_flags(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+    if (flags & AC_BARRIER_PIPELINESTAT_START) {
+       if (!is_mec) {
+          ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_START);
++         if (gfx_level == GFX7) /* Liverpool (PS4) pipelinestat */
++            ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(1));
+       } else {
+          ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(1));
+       }
+    } else if (flags & AC_BARRIER_PIPELINESTAT_STOP) {
+       if (!is_mec) {
+          ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_STOP);
++         if (gfx_level == GFX7) /* Liverpool (PS4) pipelinestat */
++            ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(0));
+       } else {
+          ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(0));
+       }
+diff --git a/src/amd/common/ac_cmdbuf_cp.c b/src/amd/common/ac_cmdbuf_cp.c
+index 6772dccc5d9..028ac0acdee 100644
+--- a/src/amd/common/ac_cmdbuf_cp.c
++++ b/src/amd/common/ac_cmdbuf_cp.c
+@@ -277,6 +277,12 @@ void
+ ac_emit_cp_set_predication(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                            uint64_t va, uint32_t op)
+ {
++   /* Liverpool (PS4) predication: the CP microcode of retail consoles only implements the ZPASS
++    * (occlusion) operation; BOOL64/BOOL32/PRIMCOUNT make the PFP wait forever for occlusion results.
++    * Turn those into CLEAR: the draws run unconditionally, which is a valid result. */
++   if (gfx_level == GFX7 && ((op >> 16) & 0x7) >= 2)
++      op &= ~(0x7u << 16);
++
+    ac_cmdbuf_begin(cs);
+    if (gfx_level >= GFX9) {
+       ac_cmdbuf_emit(PKT3(PKT3_SET_PREDICATION, 2, 0));
+@@ -430,6 +436,23 @@ ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+    } else {
+       const bool is_mec = gfx_level >= GFX7 && ip_type == AMD_IP_COMPUTE;
+ 
++      /* Liverpool (PS4): with any DEST_BASE enable bit in CP_COHER_CNTL, the ME of the retail CP
++       * microcode issues CS/PS/VS partial flushes inside SURFACE_SYNC and waits for each, which stalls
++       * the pipeline (and can deadlock against the PFP). Flush and invalidate the CB/DB caches with
++       * an event first, and send SURFACE_SYNC without the DEST_BASE bits: the same result on both
++       * kit and retail microcode. */
++      if (gfx_level == GFX7 && !is_mec && (gcr_cntl & 0x287fc3)) {
++         if (gcr_cntl & ((1u << 25) | (1u << 26))) { /* CB_ACTION_ENA | DB_ACTION_ENA */
++            ac_cmdbuf_begin(cs);
++            ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
++            ac_cmdbuf_emit(0x16); /* CACHE_FLUSH_AND_INV_EVENT, EVENT_INDEX 0 */
++            ac_cmdbuf_end();
++         }
++         gcr_cntl &= ~0x287fc3u;
++         if (!(gcr_cntl & 0x7fffffff))
++            gcr_cntl |= 1u << 23; /* TC_ACTION_ENA: keep the packet meaningful */
++      }
++
+       /* This seems problematic with gfx7 (see #4764) */
+       if (gfx_level != GFX7)
+          gcr_cntl |= 1u << 31; /* don't sync pfp, i.e. execute the sync in ME */
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index d2fb3d54497..8b4a6c343aa 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -13606,6 +13606,27 @@ radv_cs_emit_indirect_draw_packet(struct radv_cmd_buffer *cmd_buffer, bool index
+    if (draw_id_enable)
+       draw_id_reg = ((base_reg + (cmd_buffer->state.uses_baseinstance ? 8 : 4)) - SI_SH_REG_OFFSET) >> 2;
+ 
++   if (radv_device_physical(device)->info.gfx_level == GFX7 && use_multi) {
++      /* Liverpool (PS4) indirect draws: one DRAW_(INDEX_)INDIRECT per draw, see ps4patch.py. */
++      radeon_check_space(device->ws, cs->b, draw_count * 8);
++      radeon_begin(cs);
++      for (uint32_t i = 0; i < draw_count; i++) {
++         if (draw_id_enable) {
++            radeon_emit(PKT3(PKT3_SET_SH_REG, 1, 0));
++            radeon_emit(draw_id_reg);
++            radeon_emit(i);
++         }
++         radeon_emit(PKT3(indexed ? PKT3_DRAW_INDEX_INDIRECT : PKT3_DRAW_INDIRECT, 3, predicating));
++         radeon_emit(i * stride);
++         radeon_emit(vertex_offset_reg);
++         radeon_emit(start_instance_reg);
++         radeon_emit(di_src_sel);
++      }
++      radeon_end();
++      cmd_buffer->state.uses_draw_indirect = true;
++      return;
++   }
++
+    radeon_begin(cs);
+ 
+    if (!use_multi) {
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+index cb37fc54673..ef4e66466be 100644
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -812,7 +812,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device
+       .KHR_device_address_commands = true,
+       .KHR_device_fault = true,
+       .KHR_device_group = true,
+-      .KHR_draw_indirect_count = true,
++      .KHR_draw_indirect_count = pdev->info.gfx_level != GFX7, /* Liverpool (PS4) */
+       .KHR_driver_properties = true,
+       .KHR_dynamic_rendering = true,
+       .KHR_dynamic_rendering_local_read = true,
+@@ -1068,7 +1068,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device
+       .AMD_anti_lag = true,
+       .AMD_buffer_marker = true,
+       .AMD_device_coherent_memory = radv_device_coherent_memory_enabled(pdev),
+-      .AMD_draw_indirect_count = true,
++      .AMD_draw_indirect_count = pdev->info.gfx_level != GFX7, /* Liverpool (PS4) */
+       .AMD_gcn_shader = true,
+       .AMD_gpu_shader_half_float = pdev->info.compiler_info.has_packed_math_16bit,
+       .AMD_gpu_shader_int16 = pdev->info.compiler_info.has_packed_math_16bit,
+@@ -1187,7 +1187,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
+ 
+       /* Vulkan 1.2 */
+       .samplerMirrorClampToEdge = true,
+-      .drawIndirectCount = true,
++      .drawIndirectCount = pdev->info.gfx_level != GFX7, /* Liverpool (PS4) */
+       .storageBuffer8BitAccess = true,
+       .uniformAndStorageBuffer8BitAccess = true,
+       .storagePushConstant8 = true,
+diff --git a/src/gallium/drivers/radeonsi/gfx/si_gfx_screen.c b/src/gallium/drivers/radeonsi/gfx/si_gfx_screen.c
+index e10c797601a..f9a56d2d980 100644
+--- a/src/gallium/drivers/radeonsi/gfx/si_gfx_screen.c
++++ b/src/gallium/drivers/radeonsi/gfx/si_gfx_screen.c
+@@ -870,8 +870,7 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
+       (sscreen->info.family >= CHIP_POLARIS10) ||
+       (sscreen->info.gfx_level == GFX8 && sscreen->info.pfp_fw_version >= 121 &&
+        sscreen->info.me_fw_version >= 87) ||
+-      (sscreen->info.gfx_level == GFX7 && sscreen->info.pfp_fw_version >= 211 &&
+-       sscreen->info.me_fw_version >= 173) ||
++      /* Liverpool (PS4): no DRAW_INDIRECT_MULTI on GFX7, see ps4patch.py */
+       (sscreen->info.gfx_level == GFX6 && sscreen->info.pfp_fw_version >= 79 &&
+        sscreen->info.me_fw_version >= 142);
+ 
