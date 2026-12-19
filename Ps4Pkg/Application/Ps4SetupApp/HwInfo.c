@@ -7,7 +7,8 @@
       9923 on the Slim (CUH-2xxx, seen on a CUH-2100A), Gladius (9924) on
       the Pro
     southbridge (00:14.x, 104D:xxxx) - Aeolia 908F..90A4, Belize 90C8..90CF
-      (CUH-2100A), anything else is shown as Baikal / unknown with its ID.
+      (CUH-2100A), Baikal 90D7..90DE (later Slims and Pros), anything else
+      is shown as unknown with its ID.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -129,6 +130,18 @@ HwPciDeviceName (
   }
 
   if (Vid == 0x104D) {
+    switch (Did) {
+      case 0x908F: return L"Aeolia ACPI";
+      case 0x909E: return L"Aeolia Ethernet";
+      case 0x909F: return L"Aeolia AHCI";
+      case 0x90A0: return L"Aeolia SD/MMC";
+      case 0x90A1: return L"Aeolia PCIe glue";
+      case 0x90A2: return L"Aeolia DMA";
+      case 0x90A3: return L"Aeolia SPM";
+      case 0x90A4: return L"Aeolia USB/SATA";
+      default:     break;
+    }
+
     if ((Did >= 0x908F) && (Did <= 0x90A4)) {
       return L"Aeolia southbridge";
     }
