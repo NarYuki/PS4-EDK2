@@ -78,7 +78,7 @@ cd "$AMDGPU_WDDM"
 # force-included for the one construct clang rejects (see there).
 FLAGS="/nologo /c /kernel /GS- /W3 /O2 /Zi /Zp8 /GF /Gy -fms-compatibility -Wno-everything
   /D_AMD64_ /DAMD64 /D_WIN64 /DWINNT=1 /DNTDDI_VERSION=0x0A00000C /D_WIN32_WINNT=0x0A00 /DNDEBUG
-  /DPS4_LIVERPOOL=1 /FI$HERE/prefix.h
+  /DPS4_LIVERPOOL=1 /DPS4GPU_KIT_UCODE=${PS4GPU_KIT_UCODE:-0} /FI$HERE/prefix.h
   /I$KI/km /I$KI/km/crt /I$KI/shared /I$SI/shared /I$SI/um
   /Idriver/shim/include /Idriver/common/board /Idriver/amdgpu-import
   /Ithird_party/linux-amdgpu /Ithird_party/libdrm /Idriver/contract/uapi-shim /Idriver/contract/third_party /DBC250_SHIM_KERNEL"

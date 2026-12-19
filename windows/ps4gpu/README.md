@@ -33,6 +33,36 @@ If the table is unavailable, the driver looks for `liverpool_*.bin` in
 its installation directory. The build copies any files supplied via `FW`
 into `out/package/` for local use.
 
+## Building for development-kit microcode
+
+ps4gpu was developed on AMD's development-kit CP microcode (PFP 229, ME 187, CE 122, MEC 421,
+SDMA 76). With it the driver is at its best: it is the most stable and complete configuration, and
+the one games run best on. The release build uses the microcode the firmware extracts from Orbis at
+boot instead (PS4F table, above), which handles some packets differently (`umd/retail/README.md`).
+
+The development-kit microcode is not part of this project and is not distributed by it. Only use a
+copy you obtained yourself, and do not share it or a package that contains it.
+
+1. Build the driver with `PS4GPU_KIT_UCODE=1`. The driver then ignores the PS4F table and reads the
+   eight images from its own directory:
+
+   ```sh
+   PS4GPU_KIT_UCODE=1 bash ci-build.sh        # whole package (Linux)
+   PS4GPU_KIT_UCODE=1 ./build.sh               # or: kernel driver + package, user-mode DLLs already built
+   ```
+
+   The user-mode drivers need no change: the retail fixes in `umd/` are compatible with the kit
+   microcode too.
+2. Put your eight files next to `install.cmd` in `out/package/`, named exactly
+   `liverpool_pfp.bin`, `liverpool_me.bin`, `liverpool_ce.bin`, `liverpool_mec.bin`,
+   `liverpool_mec2.bin`, `liverpool_rlc.bin`, `liverpool_sdma.bin` and `liverpool_sdma1.bin`
+   (amdgpu file layout, with their original headers). `install.ps1` copies them to the driver.
+3. Install as below. Every image is validated before any is loaded; if one is missing or invalid the
+   GPU stays off (display-only) and the reason is in the kernel log (`liverpool: ucode: FAIL ...`).
+   A kit build logs `liverpool: ucode: kit build, reading the driver directory` at start.
+
+Keep such a package to yourself: never publish it, and never sign it with the release certificate.
+
 ## Install
 
 1. Test signing on, once: `bcdedit /set testsigning on`, reboot.

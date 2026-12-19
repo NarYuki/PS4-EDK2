@@ -6816,7 +6816,7 @@ new file mode 100644
 index 000000000..e81f79385
 --- /dev/null
 +++ b/driver/kmd/liverpool_ucode.c
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,223 @@
 +// SPDX-License-Identifier: MIT
 +// Liverpool (PS4) chip layer of the ps4gpu port. Derived in part from the MIT-licensed Linux amdgpu driver
 +// (Copyright Advanced Micro Devices, Inc.); usable outside the PolyForm-NC tree it is compiled into.
@@ -6981,9 +6981,14 @@ index 000000000..e81f79385
 +
 +    if (Hw->FwLoaded) return STATUS_SUCCESS;
 +    if (KeGetCurrentIrql() != PASSIVE_LEVEL) return STATUS_INVALID_DEVICE_STATE;
++#if !PS4GPU_KIT_UCODE
 +    status = FwLoadFromAcpi(Hw);
 +    if (NT_SUCCESS(status)) return STATUS_SUCCESS;
 +    GuardLog("liverpool: ucode: ACPI PS4F unavailable (0x%08X), trying driver directory", (ULONG)status);
++#else
++    // development-kit build (build.sh PS4GPU_KIT_UCODE=1): the owner's kit liverpool_*.bin next to the driver; PS4F unused
++    GuardLog("liverpool: ucode: kit build, reading the driver directory");
++#endif
 +    if (directory == NULL) return STATUS_INVALID_DEVICE_STATE;
 +    status = STATUS_SUCCESS;
 +    for (i = 0; i < LVP_FW_COUNT && NT_SUCCESS(status); i++) {

@@ -19,6 +19,15 @@ Windows sees the disk image as an NVMe drive.
 > (**Secure Boot off**, test mode) or the CKS package (**Secure Boot on**, custom kernel signers; unofficial on Windows 10).
 > Testing so far is limited to one PS4 Slim (CUH-2100A, system software 12.50).
 
+> [!CAUTION]
+> **GPU driver: not yet suited to gaming.** The GPU driver (ps4gpu) was developed and tuned on AMD's
+> unreleased development-kit GPU microcode. The released driver instead runs on the microcode that the
+> firmware takes from your PS4's own system software at every boot, and it is not yet optimized for it:
+> the desktop, browsers and video work, but games can be slow, stutter or freeze.
+> If you have your own copy of the development-kit microcode, a driver built for it is the most stable
+> and complete configuration: see [Building for development-kit microcode](windows/ps4gpu/README.md#building-for-development-kit-microcode).
+> That microcode is not provided by this project and must not be redistributed.
+
 ## Getting started
 
 Prepare a USB keyboard, a Windows installation USB drive and at least 64 GB for the disk image.

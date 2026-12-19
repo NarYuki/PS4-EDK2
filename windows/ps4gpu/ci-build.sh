@@ -45,7 +45,11 @@ checkout() {
   fi
 }
 checkout ref/amdgpu-wddm amdgpu-wddm d58af2be9cc84e4f09ebdc28d1f7a3573ba4ae9e
-if ! git -C "$HOME/dev/ref/amdgpu-wddm" show-ref --quiet --verify refs/heads/ps4; then ./build.sh --apply; fi
+# branch ps4 is rebuilt from patches/ps4-liverpool.patch on every run, so a changed patch never meets an old branch
+up="$HOME/dev/ref/amdgpu-wddm"
+git -C "$up" checkout -qf --detach d58af2be9cc84e4f09ebdc28d1f7a3573ba4ae9e
+git -C "$up" branch -D ps4 >/dev/null 2>&1 || true
+./build.sh --apply
 ./build.sh --kernel-only
 for arch in x64 x86; do ARCH=$arch ./umd/build-router.sh; done
 checkout mesa-wddm/mesa mesa-amdgpu-wddm 111d2238eb769932759cdaa30bd2829f10f076d5
