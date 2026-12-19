@@ -37,7 +37,8 @@ into `out/package/` for local use.
 
 ps4gpu was developed on AMD's development-kit CP microcode (PFP 229, ME 187, CE 122, MEC 421,
 SDMA 76). With it the driver is at its best: it is the most stable and complete configuration, and
-the one games run best on. The release build uses the microcode the firmware extracts from Orbis at
+the one games run best on. Built this way, GTA IV, Muse Dash and Minecraft all ran without
+problems in our testing (PS4 Slim CUH-2100A). The release build uses the microcode the firmware extracts from Orbis at
 boot instead (PS4F table, above), which handles some packets differently (`umd/retail/README.md`).
 
 The development-kit microcode is not part of this project and is not distributed by it. Only use a

@@ -25,7 +25,7 @@ Windows sees the disk image as an NVMe drive.
 > firmware takes from your PS4's own system software at every boot, and it is not yet optimized for it:
 > the desktop, browsers and video work, but games can be slow, stutter or freeze.
 > If you have your own copy of the development-kit microcode, a driver built for it is the most stable
-> and complete configuration: see [Building for development-kit microcode](windows/ps4gpu/README.md#building-for-development-kit-microcode).
+> and complete configuration: in our testing GTA IV, Muse Dash and Minecraft all ran without problems. See [Building for development-kit microcode](windows/ps4gpu/README.md#building-for-development-kit-microcode).
 > That microcode is not provided by this project and must not be redistributed.
 
 ## Getting started
