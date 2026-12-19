@@ -733,6 +733,10 @@ static void porting_info(const struct e820e *e820, uint32_t n, uint64_t vram_mb)
 					continue;
 				if (f == 0 && (cfg_rd(d, f, 0x0C) & 0x00800000))
 					fns = 8;
+				/* the southbridge answers on every other device number too
+				 * (copies of 00:14.x): only 00:14 is real */
+				if ((id & 0xFFFF) == 0x104D && d != 0x14)
+					continue;
 				uint32_t cr = cfg_rd(d, f, 8);
 				puts_(col ? "   " : " ");
 				hexn(d, 2); puts_("."); hexn(f, 1); puts_(" ");
