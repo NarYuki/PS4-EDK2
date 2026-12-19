@@ -49,9 +49,11 @@ if ! git -C "$HOME/dev/ref/amdgpu-wddm" show-ref --quiet --verify refs/heads/ps4
 ./build.sh --kernel-only
 for arch in x64 x86; do ARCH=$arch ./umd/build-router.sh; done
 checkout mesa-wddm/mesa mesa-amdgpu-wddm 111d2238eb769932759cdaa30bd2829f10f076d5
-# build-radv.sh clones radv from this repository at MESA_COMMIT (radv-wddm2), which a shallow checkout lacks
-git -C "$mesa/mesa" cat-file -e 3def8640bd3c88876bb0ad1603c19dac103c0f94^{commit} 2>/dev/null ||
-  git -C "$mesa/mesa" fetch --depth=1 https://github.com/NarYuki/mesa-amdgpu-wddm.git 3def8640bd3c88876bb0ad1603c19dac103c0f94
+# build-radv.sh clones radv from this repository at MESA_COMMIT (radv-wddm2), which a shallow checkout lacks;
+# a branch keeps it, as a clone only takes what refs reach
+git -C "$mesa/mesa" rev-parse -q --verify refs/heads/ps4-radv-base >/dev/null ||
+  git -C "$mesa/mesa" fetch --depth=1 https://github.com/NarYuki/mesa-amdgpu-wddm.git \
+    3def8640bd3c88876bb0ad1603c19dac103c0f94:refs/heads/ps4-radv-base
 checkout mesa-wddm/desk/src mesa-amdgpu-wddm 4d1e35a14fe68541bf9a266cbafc41171efa3a49
 checkout ref/amdgpu-wddm-shell amdgpu-wddm 8e638741ace48d00d5ab3b15025b721a62e9a179
 checkout ref/dxvk-engine/src dxvk 9a9a8872d6136193f49dcd06fce79323759aa022
