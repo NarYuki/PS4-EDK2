@@ -1070,6 +1070,7 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 
 	/* Early display: the whole HDMI bring-up here instead of in Ps4DisplayDxe,
 	 * which takes the running output over (Ps4EarlyCon.h). */
+	int info_screen = 0;
 	int display_page = !(PS4_EARLY_CON_PHYS + 4096 > self_lo && PS4_EARLY_CON_PHYS < self_hi);
 	{
 		PS4_EARLY_CON *con = (PS4_EARLY_CON *)PS4_EARLY_CON_PHYS;
@@ -1081,7 +1082,12 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 			con->Enabled = 0;
 			const char *title = warm ? "ps4-uefi  -  phase4 early console (warm re-entry)"
 						 : "ps4-uefi  -  phase4 early console";
-			unsigned int up = ps4_display_early(con, econ_on ? title : 0);
+			/* cold boot with the log off: the screen still shows the porting
+			 * info (and nothing else), for reports from other models */
+			const char *info_title = "PS4-EDK2  -  hardware info (a photo of this helps support other PS4 models)";
+			unsigned int up = ps4_display_early(con, econ_on ? title : (warm ? 0 : info_title));
+			if (!econ_on && !warm && con->Signature == PS4_EARLY_CON_SIGNATURE && con->Enabled == 1)
+				info_screen = 1;
 			if (econ_on && con->Signature == PS4_EARLY_CON_SIGNATURE) {
 				econ_ready = 1;
 				/* the lines from before the display came up, then the rest live */
@@ -1095,8 +1101,28 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 		}
 	}
 
-	if (!warm)
+	if (!warm) {
+		PS4_EARLY_CON *con = (PS4_EARLY_CON *)PS4_EARLY_CON_PHYS;
+		if (info_screen)
+			econ_ready = 1;
 		porting_info(e820, n, vram_mb);
+		if (info_screen) {
+			con->Enabled = 0;   /* the rest of the log stays off the screen */
+			econ_ready = 0;
+		}
+		/* long enough to read / photograph: the TV only shows a picture a
+		 * second or two after HDMI starts */
+		if ((info_screen || econ_ready) && con->VideoStartTsc) {
+			uint64_t until = con->VideoStartTsc + 8ULL * 1593948000ULL;
+			for (;;) {
+				uint32_t lo, hi;
+				__asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+				if ((((uint64_t)hi << 32) | lo) >= until)
+					break;
+				__asm__ volatile("pause");
+			}
+		}
+	}
 
 	{
 		/* What did the previous owner program into the UART? */
