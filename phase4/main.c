@@ -945,6 +945,24 @@ static int extract_gpu_fw(void *bp, PS4_GPU_FW_STORE *store)
 	store->Magic = PS4_GPU_FW_MAGIC;
 	store->Version = PS4_GPU_FW_VERSION;
 	store->TotalBytes = cursor;
+	/* fingerprint of each microcode body (CRC32 of ucode_size bytes at
+	 * ucode_array_offset), comparable with other copies of the same file */
+	for (uint32_t idx = 0; idx < PS4_GPU_FW_COUNT; idx++) {
+		const uint8_t *f = (const uint8_t *)store + store->Entries[idx].Offset;
+		uint32_t len = store->Entries[idx].Size;
+		uint32_t usz = rd32((void *)f, 20), uoff = rd32((void *)f, 24);
+		uint32_t crc = 0xFFFFFFFFu;
+		if (uoff > len || usz > len - uoff)
+			usz = 0;
+		for (uint32_t k = 0; k < usz; k++) {
+			crc ^= f[uoff + k];
+			for (int b = 0; b < 8; b++)
+				crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+		}
+		puts_("gpu fw "); puts_(suffixes[idx] + 1);
+		puts_(" body crc32 "); hexn(~crc, 8);
+		puts_(" size "); hexn(usz, 5); puts_("\n");
+	}
 	return 1;
 }
 
