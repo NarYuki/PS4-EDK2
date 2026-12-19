@@ -10,7 +10,6 @@
     DEFAULT REL
     SECTION .text
 
-%define UART        0xD0340000
 
 ; VMCB offsets
 %define V_EXITCODE  0x070
@@ -62,6 +61,7 @@ global ASM_PFX(HvHalt)
 global ASM_PFX(HvGhostMask)
 global ASM_PFX(HvCf8)
 global ASM_PFX(HvGlueMsi)
+global ASM_PFX(HvUart)
 global ASM_PFX(HvNoClass)
 global ASM_PFX(HvBar147)
 global ASM_PFX(HvBar14)
@@ -1042,7 +1042,7 @@ Putc:
 .sync:
     push    rdx
     push    rdi
-    mov     rdi, UART
+    mov     rdi, [rel ASM_PFX(HvUart)]
 .p:
     mov     edx, [rdi + 0x14]
     test    edx, 0x20
@@ -1098,6 +1098,7 @@ ASM_PFX(HvBar14Mask): times 48 dd 0
 ASM_PFX(HvBar14Probe): times 48 dd 0
     align 8
 ASM_PFX(HvGlueMsi):   dq 0
+ASM_PFX(HvUart):      dq 0xD0340000            ; console UART (Ps4SbGetUartBase, patched by Ps4HvDxe)
 ASM_PFX(HvExitCPtr):  dq 0
 ASM_PFX(HvNvmeCfgPtr): dq 0                   ; HvNvmeCfgIo (HvNvme.c), 0: no image disk
 ASM_PFX(HvRtcPtr):     dq 0                   ; HvRtcIo (HvRtc.c), 0: ports 0x70-0x73 not intercepted

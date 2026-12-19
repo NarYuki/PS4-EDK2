@@ -46,7 +46,7 @@
 UINT64 EFIAPI HvExitC (UINT8 *Vmcb, VOID *G);
 extern UINT8  HvApStart[], HvApEnd[], HvApGdtrBase[], HvApPm32Off[], HvApBaseImm[], HvApLm64Off[], HvApLm64Entry[], HvApPm32Entry[], HvApCr3[], HvApTarget[], HvApTable[];
 extern UINT8  HvApMain[];
-extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
+extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
 extern UINT32 mHvArmed;
 extern UINT8  HvTailPtr[], HvPutcPtr[], HvFlushPtr[], HvLeavePtr[], HvIoCorePtr[], HvIoCoreId[], HvIoCoreIdtr[], HvNmiIret[];
 
@@ -1111,8 +1111,11 @@ HvLaunch (
     ((UINT32 *)(Blob + (HvBar147 - HvBlobStart)))[B] = IoRead32 (0xCFC);
   }
   {
-    // Aeolia/Belize glue: 00:14.4 BAR4, MSI block at +0x1C8400 (Linux sb-aeolia.c)
-    UINT64  Bar4 = Cf8Read (0x14, 4, 0x20) & ~0xFull;
+    // Aeolia/Belize glue: 00:14.4 BAR4, MSI block at +0x1C8400 (Linux sb-aeolia.c).  Baikal's glue is BAR2 and its
+    // MSI registers are elsewhere (BAR4 is its chip ID): no glue MSI there, as with a BAR4 of 0.
+    UINT64  Bar4 = Ps4SbIsBaikal () ? 0 : (Cf8Read (0x14, 4, 0x20) & ~0xFull);
+
+    *(UINT64 *)(Blob + (HvUart - HvBlobStart)) = Ps4SbGetUartBase ();
 
 #ifndef PS4_HV_QEMU
     mGlueMsi = Bar4 ? Bar4 + 0x1C8400 : 0;
