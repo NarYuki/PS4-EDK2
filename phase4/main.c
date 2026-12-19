@@ -603,6 +603,154 @@ static inline void pci_outl(uint16_t p, uint32_t v) { __asm__ volatile("outl %0,
 static inline uint32_t pci_inl(uint16_t p) { uint32_t v; __asm__ volatile("inl %1, %0" : "=a"(v) : "Nd"(p)); return v; }
 static uint32_t cfg_rd(int d, int f, int r) { pci_outl(0xCF8, 0x80000000u | (d << 11) | (f << 8) | r); return pci_inl(0xCFC); }
 static void cfg_wr(int d, int f, int r, uint32_t v) { pci_outl(0xCF8, 0x80000000u | (d << 11) | (f << 8) | r); pci_outl(0xCFC, v); }
+/* ---------------- porting info ----------------
+ * One block, on the UART and (with ps4.earlycon=1) on the early console, with
+ * what a port to another model needs: CPU / AMD-V, southbridge and GPU IDs,
+ * the addresses phase4 chose, and every function on bus 0.  Read-only. */
+static void cpuid4(uint32_t leaf, uint32_t r[4])
+{
+	__asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(0));
+}
+
+static void put_ascii(uint32_t v)
+{
+	char b[5];
+	for (int i = 0; i < 4; i++)
+		b[i] = (char)(v >> (i * 8));
+	b[4] = 0;
+	puts_(b);
+}
+
+static const char *sb_name(uint16_t d147, uint16_t d144)
+{
+	if (d144 == PS4_PCI_DID_BAIKAL_PCIE)
+		return "Baikal";
+	switch (d147) {
+	case 0x90A4: return "Aeolia";
+	case 0x90CF: return "Belize";
+	case 0x90DE: return "Baikal";
+	}
+	return "unknown";
+}
+
+static const char *gpu_name(uint16_t d)
+{
+	switch (d) {
+	case 0x9920: return "Liverpool (fat)";
+	case 0x9922: return "Liverpool (slim, 9922)";
+	case 0x9923: return "Liverpool (slim)";
+	case 0x9924: return "Gladius (Pro)";
+	}
+	return "unknown";
+}
+
+static void porting_info(const struct e820e *e820, uint32_t n, uint64_t vram_mb)
+{
+	uint32_t r[4], max_ext;
+	puts_("==== PORTING INFO (photo this) ====\n");
+
+	cpuid4(0, r);
+	puts_("cpu    "); put_ascii(r[1]); put_ascii(r[3]); put_ascii(r[2]);
+	cpuid4(1, r);
+	{
+		uint32_t fam = ((r[0] >> 8) & 0xF) + ((r[0] >> 20) & 0xFF);
+		uint32_t mod = ((r[0] >> 4) & 0xF) | ((r[0] >> 12) & 0xF0);
+		puts_(" fam "); hexn(fam, 2); puts_(" model "); hexn(mod, 2);
+		puts_(" step "); hexn(r[0] & 0xF, 1); puts_(" sig "); hexn(r[0], 8); puts_("\n");
+	}
+	cpuid4(0x80000000, r);
+	max_ext = r[0];
+	if (max_ext >= 0x80000004) {
+		puts_("brand  ");
+		for (uint32_t l = 0x80000002; l <= 0x80000004; l++) {
+			cpuid4(l, r);
+			for (int i = 0; i < 4; i++)
+				put_ascii(r[i]);
+		}
+		puts_("\n");
+	}
+	{
+		int svm = 0;
+		if (max_ext >= 0x80000001) {
+			cpuid4(0x80000001, r);
+			svm = (r[2] >> 2) & 1;
+		}
+		puts_("amd-v  cpuid "); puts_(svm ? "yes" : "no");
+		if (svm) {
+			uint64_t vmcr = rdmsr(0xC0010114);
+			puts_(" VM_CR "); hexn(vmcr, 8);
+			puts_((vmcr & 0x10) ? " SVMDIS=1" : " SVMDIS=0");
+			puts_((vmcr & 0x08) ? " locked" : "");
+			if (max_ext >= 0x8000000A) {
+				cpuid4(0x8000000A, r);
+				puts_(" rev "); hexn(r[0] & 0xFF, 2);
+				puts_(" asids "); hexn(r[1], 4);
+				puts_((r[3] & 1) ? " npt" : " no-npt");
+				puts_((r[3] & 8) ? " nrips" : "");
+			}
+			puts_((vmcr & 0x10) ? "  -> hypervisor: NO\n" : "  -> hypervisor: ok\n");
+		} else {
+			puts_("  -> hypervisor: NO\n");
+		}
+	}
+
+	{
+		uint16_t d144 = cfg_rd(0x14, 4, 0) >> 16, d147 = cfg_rd(0x14, 7, 0) >> 16;
+		puts_("sb     "); puts_(sb_name(d147, d144));
+		puts_("  14.4 "); hexn(d144, 4); puts_(" 14.7 "); hexn(d147, 4);
+		puts_("  glue BAR2 "); hexn(cfg_rd(0x14, 4, 0x18), 8);
+		puts_(" BAR4 "); hexn(cfg_rd(0x14, 4, 0x20), 8); puts_("\n");
+		puts_("sb mmio "); hexn(ps4_sb_mmio_base(), 10);
+		puts_(" uart "); hexn(phase4_uart_base, 10);
+		puts_(" hpet "); hexn(ps4_hpet_base(), 10);
+		puts_(" icc "); hexn(ps4_icc_regs_base(), 10); puts_("\n");
+	}
+	{
+		uint32_t id = cfg_rd(1, 0, 0), cr = cfg_rd(1, 0, 8), ss = cfg_rd(1, 0, 0x2C);
+		puts_("gpu    "); puts_(gpu_name(id >> 16));
+		puts_("  "); hexn(id, 8); puts_(" rev "); hexn(cr & 0xFF, 2);
+		puts_(" subsys "); hexn(ss, 8);
+		puts_("  BAR0 "); hexn(cfg_rd(1, 0, 0x10), 8);
+		puts_(" BAR2 "); hexn(cfg_rd(1, 0, 0x18), 8);
+		puts_(" BAR5 "); hexn(cfg_rd(1, 0, 0x24), 8); puts_("\n");
+	}
+	{
+		uint64_t ram = 0;
+		for (uint32_t i = 0; i < n; i++)
+			if (e820[i].t == 1)
+				ram += e820[i].s;
+		puts_("memory usable "); hexn(ram >> 20, 5); puts_(" MiB(hex)  vram ");
+		hexn(vram_mb, 4); puts_(" MiB(hex)\n");
+	}
+
+	puts_("pci bus 0 (dev.fn vendor:device class rev):\n");
+	{
+		int col = 0;
+		for (int d = 0; d < 32; d++) {
+			int fns = 1;
+			for (int f = 0; f < fns; f++) {
+				uint32_t id = cfg_rd(d, f, 0);
+				if ((id & 0xFFFF) == 0xFFFF || id == 0)
+					continue;
+				if (f == 0 && (cfg_rd(d, f, 0x0C) & 0x00800000))
+					fns = 8;
+				uint32_t cr = cfg_rd(d, f, 8);
+				puts_(col ? "   " : " ");
+				hexn(d, 2); puts_("."); hexn(f, 1); puts_(" ");
+				hexn(id & 0xFFFF, 4); puts_(":"); hexn(id >> 16, 4);
+				puts_(" "); hexn(cr >> 8, 6); puts_(" "); hexn(cr & 0xFF, 2);
+				if (++col == 3) {
+					puts_("\n");
+					col = 0;
+				}
+			}
+		}
+		if (col)
+			puts_("\n");
+	}
+	puts_("==== end of porting info ====\n");
+}
+
 /* r[0] = command/status, r[1..6] = BAR0-5, r[7] = ROM, r[8] = cache/latency, r[9] = int line */
 static const uint8_t pci_regs[10] = { 0x04, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x24, 0x30, 0x0c, 0x3c };
 
@@ -943,6 +1091,9 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 			kv("early display  = ", up);
 		}
 	}
+
+	if (!warm)
+		porting_info(e820, n, vram_mb);
 
 	{
 		/* What did the previous owner program into the UART? */
