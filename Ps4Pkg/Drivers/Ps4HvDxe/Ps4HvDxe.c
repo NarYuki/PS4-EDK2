@@ -1058,8 +1058,23 @@ HvLaunch (
   AsmCpuid (0x8000000A, &Rev, &Ebx, NULL, &Edx);
   DEBUG ((DEBUG_INFO, "PS4HV: svm %d vm_cr %lx rev %x asids %d features %x (nrips %d npt %d)\n",
     (Ecx >> 2) & 1, VmCr, Rev, Ebx, Edx, (Edx >> 3) & 1, Edx & 1));
-  if (!(Ecx & BIT2) || (VmCr & BIT4)) {
+  if (!(Ecx & BIT2) || (VmCr & BIT4) || !(Edx & BIT0)) {
+    //
+    // Without AMD-V (or with it locked off, or without nested paging) there is no hypervisor, and Windows cannot
+    // use the PS4's disk images, southbridge or USB through it.  Say so on screen, not only on the UART: the user
+    // otherwise only sees Windows fail.
+    //
     DEBUG ((DEBUG_ERROR, "PS4HV: SVM unavailable, not launching\n"));
+    if (gST->ConOut != NULL) {
+      gST->ConOut->OutputString (
+                     gST->ConOut,
+                     !(Ecx & BIT2) ? L"\r\nPS4 hypervisor: this CPU has no AMD-V (SVM). Windows cannot start on it.\r\n"
+                     : (VmCr & BIT4) ? L"\r\nPS4 hypervisor: AMD-V is locked off (VM_CR.SVMDIS). Windows cannot start.\r\n"
+                     : L"\r\nPS4 hypervisor: this CPU has no nested paging. Windows cannot start on it.\r\n"
+                     );
+      MicroSecondDelay (10 * 1000 * 1000);
+    }
+
     return;
   }
 
