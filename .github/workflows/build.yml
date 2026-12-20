@@ -425,6 +425,8 @@ jobs:
           Copy-Item windows/installer/autounattend.xml "$Z/installer/"
           Copy-Item docs/windows-install.md "$Z/README.md"
           Copy-Item THIRD-PARTY.md "$Z/"
+          # ps4gbe is GPL-2.0 (its source: this repository at the release tag)
+          Copy-Item windows/licenses/GPL-2.0.txt "$Z/ps4gbe/"
 
           if ($env:WITH_GPU) {
               $gpu = 'windows/ps4gpu/out/package'

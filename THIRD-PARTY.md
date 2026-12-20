@@ -10,9 +10,13 @@ driver, and no PolyForm-Noncommercial code goes into the UEFI or the network dri
 |---|---|---|---|
 | UEFI firmware (`Ps4Pkg/`, `phase4/`, `patches/edk2/`) | `phase4/build/bzImage`, embedded in `ps4-uefi.bin` | EDK2 (TianoCore) and our own code. Hardware facts taken from ps4-linux are re-implemented, not copied. | BSD-2-Clause-Patent |
 | ATOM BIOS interpreter (`Ps4Pkg/Library/AtomBiosLib`, `Ps4Pkg/Include/AtomBios`) | part of the UEFI | Port of the Linux amdgpu `atom.c` (Copyright Advanced Micro Devices) | MIT, notice kept in the files |
-| Network driver (`windows/ps4gbe/`) | `ps4gbe.sys` | Follows the Linux `sky2` driver with the ps4-linux changes | GPL-2.0 |
+| Network driver (`windows/ps4gbe/`) | `ps4gbe.sys` | Follows the Linux `sky2` driver with the ps4-linux changes | GPL-2.0 (text next to the driver in the zip; source: this repository at the release tag) |
 | GPU driver (`windows/ps4gpu/`) | `ps4gpu.sys` | A patch against [amdgpu-wddm](https://github.com/D-Ogi/amdgpu-wddm) (no upstream sources in this repository). Our own files (build scripts, `crt.c`, tests, the Liverpool chip layer `liverpool_*`) are MIT; the built driver as a whole follows upstream's licence. | PolyForm Noncommercial 1.0.0 (Required Notices in `windows/ps4gpu/README.md` and the package's `NOTICE.txt`) |
 | Vulkan driver (`windows/ps4gpu/umd/`) | `vulkan_radeon.dll` | Patches against Mesa (MIT) and upstream amdgpu-wddm's WDDM2 winsys | Mesa: MIT; the winsys part follows amdgpu-wddm (PolyForm Noncommercial 1.0.0) |
+| Direct3D 10/11 and OpenGL drivers (`windows/ps4gpu/umd/`) | `bc250d3d_radeonsi*.dll`, `ps4gpu_gl*.dll` | Mesa radeonsi / OpenGL (MIT) on upstream amdgpu-wddm's WDDM winsys | Mesa: MIT; the winsys part follows amdgpu-wddm (PolyForm Noncommercial 1.0.0) |
+| Direct3D UMD shell and router | `amdgpu_wddm_d3d11*.dll`, `amdgpu_wddm_d3d12.dll`, `bc250d3d*.dll` | upstream amdgpu-wddm, unmodified | PolyForm Noncommercial 1.0.0 |
+| DXVK engine | `amdgpu_wddm_dxvk*.dll` | DXVK with the amdgpu-wddm engine changes | zlib (`licenses/DXVK-LICENSE.txt` in the GPU package) |
+| vkd3d-proton engine | `amdgpu_wddm_vkd3d.dll` | vkd3d-proton with the amdgpu-wddm engine changes and our build fixes (`windows/ps4gpu/umd/engine-patches/`) | LGPL-2.1 (licence text, exact source commits and our patches in the GPU package's `licenses/`) |
 | Wi-Fi/BT module firmware | `sd8897_uapsta.bin` in `PS4-Windows-Drivers.zip` | Marvell firmware from linux-firmware, unmodified | Marvell licence (`LICENCE.Marvell`, shipped next to it) |
 | GPU microcode | Provided at boot via ACPI PS4F | From the console's system software, with optional local files as a fallback | not ours to licence |
 | 42EDK II (`4edk2/`) | `.pkg` for Orbis | Our own code, built with the OpenOrbis toolchain | ours (bundled fonts keep their own licence, see `4edk2/`) |

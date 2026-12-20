@@ -216,5 +216,33 @@ cp "$HERE/set-stage.ps1" "$HERE/set-stage.cmd" "$PKG/"
     echo
 } | sed 's/$/\r/' > "$PKG/NOTICE.txt"
 cp "$PATCH" "$PKG/"
+# Licences of the user-mode parts and where their sources are: Mesa (MIT: radv, radeonsi, GL), DXVK (zlib),
+# vkd3d-proton (LGPL-2.1: its source and our changes must be available), the amdgpu-wddm UMD shell (PolyForm NC).
+LIC="$PKG/licenses"
+rm -rf "$LIC"; mkdir -p "$LIC/patches"
+MESA_SRC=${MESA_SRC:-$HOME/dev/mesa-wddm/mesa}
+DXVK_SRC=${DXVK_SRC:-$HOME/dev/ref/dxvk-engine/src}
+VKD3D_SRC=${VKD3D_SRC:-$HOME/dev/ref/vkd3d-engine/src}
+SHELL_SRC=${SHELL_SRC:-$HOME/dev/ref/amdgpu-wddm-shell}
+for f in "$MESA_SRC/docs/license.rst:Mesa-license.rst" "$DXVK_SRC/LICENSE:DXVK-LICENSE.txt" \
+         "$VKD3D_SRC/COPYING:vkd3d-proton-COPYING.txt" "$VKD3D_SRC/LICENSE:vkd3d-proton-LICENSE.txt" \
+         "$SHELL_SRC/LICENSE.md:amdgpu-wddm-LICENSE.md" "$SHELL_SRC/THIRD-PARTY.md:amdgpu-wddm-THIRD-PARTY.md"; do
+    [ -f "${f%%:*}" ] || die "licence file missing: ${f%%:*}"
+    cp "${f%%:*}" "$LIC/${f##*:}"
+done
+cp "$HERE"/umd/engine-patches/vkd3d/*.patch "$HERE"/umd/engine-patches/dxvk/*.patch "$LIC/patches/" 2>/dev/null || true
+src() { echo "$1: $2 commit $(git -C "$3" rev-parse HEAD)"; }
+{
+    echo "Sources of the user-mode drivers in this package (built unmodified except for the patches named):"
+    echo
+    src "Mesa (vulkan_radeon*, bc250d3d_radeonsi*, ps4gpu_gl*, amdgpu_wddm_radv_*)" \
+        "https://github.com/NarYuki/mesa-amdgpu-wddm" "$MESA_SRC"
+    echo "  plus windows/ps4gpu/umd/patches*, of https://github.com/NarYuki/PS4-EDK2"
+    src "DXVK (amdgpu_wddm_dxvk*)" "https://github.com/NarYuki/dxvk" "$DXVK_SRC"
+    src "vkd3d-proton (amdgpu_wddm_vkd3d.dll), LGPL-2.1" "https://github.com/D-Ogi/vkd3d-proton" "$VKD3D_SRC"
+    echo "  plus the patches in patches/ (windows/ps4gpu/umd/engine-patches/vkd3d of PS4-EDK2)"
+    src "amdgpu-wddm UMD shell (amdgpu_wddm_d3d11*, amdgpu_wddm_d3d12, bc250d3d*)" \
+        "https://github.com/NarYuki/amdgpu-wddm" "$SHELL_SRC"
+} | sed 's/$/\r/' > "$LIC/SOURCES.txt"
 ls -l "$OUT/ps4gpu.sys"
 echo "package: $PKG"
