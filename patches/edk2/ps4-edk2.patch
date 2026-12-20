@@ -31,11 +31,11 @@ index c337f15..5673e79 100644
 +    UINT32  PciId;
 +
 +    //
-+    // PS4: the Belize southbridge xHCI (104D:90CF) has a non-xHCI class
-+    // code. BAR0 is a standard xHCI controller (BAR1 = AHCI, BAR2 = 2nd xHCI).
++    // PS4: the southbridge's USB function (Aeolia 104D:90A4, Belize 90CF, Baikal 90DE) has a non-xHCI class
++    // code. BAR0 is a standard xHCI controller on all three (Baikal's BAR is 4 MB; XhciDxe uses BAR0 only).
 +    //
 +    Status = PciIo->Pci.Read (PciIo, EfiPciIoWidthUint32, 0, 1, &PciId);
-+    if (EFI_ERROR (Status) || (PciId != 0x90CF104D)) {
++    if (EFI_ERROR (Status) || ((PciId != 0x90A4104D) && (PciId != 0x90CF104D) && (PciId != 0x90DE104D))) {
 +      Status = EFI_UNSUPPORTED;
 +    }
    }
