@@ -46,6 +46,7 @@
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/PciIo.h>
 
+#define PS4_AEOLIA_AHCI      0x909F104D      // 00:14.2: Aeolia standard PCI AHCI (CUH-10xx/11xx)
 #define PS4_BELIZE_USB_SATA  0x90CF104D      // 00:14.7: xHCI (BAR0), AHCI (BAR2), xHCI (BAR4)
 #define PS4_BAIKAL_USB_SATA  0x90DE104D      // 00:14.7: Baikal xHCI (BAR0), AHCI (BAR2), xHCI (BAR4)
 #define PS4_ABAR_SIZE        SIZE_2MB        // size of BAR2
@@ -239,10 +240,24 @@ OnPciIo (
     Status = gBS->HandleProtocol (Handles[Index], &gEfiPciIoProtocolGuid, (VOID **)&PciIo);
     if (EFI_ERROR (Status) ||
         EFI_ERROR (PciIo->GetLocation (PciIo, &Seg, &Bus, &Dev, &Fn)) ||
-        (Bus != 0) || (Dev != 0x14) || (Fn != 7) ||
-        EFI_ERROR (PciIo->Pci.Read (PciIo, EfiPciIoWidthUint32, PCI_VENDOR_ID_OFFSET, 1, &Id)) ||
-        ((Id != PS4_BELIZE_USB_SATA) && (Id != PS4_BAIKAL_USB_SATA)))
+        (Bus != 0) || (Dev != 0x14) ||
+        EFI_ERROR (PciIo->Pci.Read (PciIo, EfiPciIoWidthUint32, PCI_VENDOR_ID_OFFSET, 1, &Id)))
     {
+      continue;
+    }
+
+    // On Aeolia (CUH-10xx/11xx), AHCI is a standard PCI function at 00:14.2 (104D:909F)
+    // that stock SataControllerDxe already binds directly. Record its handle so the
+    // internal-drive write-guard protects Orbis OS on Aeolia too.
+    if ((Fn == 2) && (Id == PS4_AEOLIA_AHCI)) {
+      mAhciHandle = Handles[Index];
+      mRegistered = TRUE;
+      DEBUG ((DEBUG_INFO, "PS4SATA: Aeolia AHCI at 00:14.2 (104D:909F) registered for write-guard\n"));
+      OnBlockIo (NULL, NULL);
+      continue;
+    }
+
+    if ((Fn != 7) || ((Id != PS4_BELIZE_USB_SATA) && (Id != PS4_BAIKAL_USB_SATA))) {
       continue;
     }
 
@@ -281,6 +296,7 @@ OnPciIo (
     mRegistered = !EFI_ERROR (Status);
     if (mRegistered) {
       mAhciHandle = Handle;
+      OnBlockIo (NULL, NULL);
     }
   }
 
