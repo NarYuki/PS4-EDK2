@@ -122,12 +122,26 @@ static void pat_restore(void)
 }
 
 /* ---------------- UART ---------------- */
+/* A UART that stops draining (or drains far below 115200 baud) is given up on
+ * for the rest of phase4: otherwise every character of the log costs a full
+ * timeout and the boot crawls for minutes before the display comes up.
+ * 20000 polls is ~20 ms, well over one character at 115200. */
+static int uart_dead;
+
 static void uart_putc(char c)
 {
 	volatile uint32_t *u = (volatile uint32_t *)phase4_uart_base;
-	for (int i = 0; i < 1000000; i++)
+	int i;
+
+	if (uart_dead)
+		return;
+	for (i = 0; i < 20000; i++)
 		if (u[5] & 0x20)
 			break;
+	if (i == 20000) {
+		uart_dead = 1;
+		return;
+	}
 	u[0] = (uint8_t)c;
 }
 
@@ -987,6 +1001,7 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	int warm = magic == PS4_WARM_MAGIC;
 	setup_paging();
 	phase4_uart_base = ps4_uart_base();
+	uart_dead = 0; /* judged again at the real address */
 	install_idt();
 	puts_("\n\n==== ps4-uefi phase4: UPL loader ====\n");
 	if (ps4_is_baikal())
