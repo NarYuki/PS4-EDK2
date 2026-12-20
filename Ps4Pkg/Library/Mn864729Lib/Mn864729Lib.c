@@ -238,7 +238,10 @@ MnReadRegs (
 #define INFUPD         0x7204
 #define HDCPEN         0x7A8B
 
-#define VMUTECNT_LINEWIDTH_90  0x10
+#define VMUTECNT_LINEWIDTH_90       0x10
+#define VMUTECNT_VMUTE_MUTE_NORMAL  0x02
+#define VINCNT_VIF_FILEN            0x40
+#define INFENA_AVIEN                0x40
 
 /**
   DP receiver reset and lock to the GPU's main link, HDMI output selected and
@@ -374,6 +377,122 @@ MnBuildAudioEnable (
   MnCqWrite (Q, 0x10F6, 0xFF);
   MnCqMask (Q, INFENA, 0x10, 0x10);
   MnCqWrite (Q, 0x70A8, 0xC0);
+}
+
+/**
+  MN86471A (PS4 Fat CUH-10xx/11xx, GPU 1002:9920) video enable queue.
+  Sequence matches Linux ps4_bridge.c (MN86471A branch).
+**/
+VOID
+EFIAPI
+MnBuildEnableVideo71a (
+  OUT MN_CQ        *Q,
+  IN  UINT8        Vic,
+  IN  CONST UINT8  Dp[3]
+  )
+{
+  MnCqInit (Q);
+
+  // Wait for DP lane status and bridge ready
+  MnCqWaitSet (Q, 0x761E, 0x77);
+  MnCqWaitSet (Q, 0x761F, 0x77);
+  MnCqWaitSet (Q, 0x7669, 0x01);
+
+  MnCqWrite (Q, 0x76D9, (UINT8)((Dp[0] & 0x1F) | (Dp[0] << 5)));
+  MnCqWrite (Q, 0x76DA, (UINT8)((Dp[1] & 0x7C) | ((Dp[0] >> 3) & 0x03) | ((Dp[1] << 5) & 0x80)));
+  MnCqWrite (Q, 0x76DB, (UINT8)(0x80 | ((Dp[1] >> 3) & 0x0F)));
+  MnCqWrite (Q, 0x76E4, 0x01);
+
+  MnCqWrite (Q, TSYSCTRL, TSYSCTRL_HDMI);
+  MnCqWrite (Q, VINCNT, VINCNT_VIF_FILEN);
+  MnCqWrite (Q, 0x7071, 0x00);
+  MnCqWrite (Q, 0x7062, Vic);
+  MnCqWrite (Q, 0x765A, 0x00);
+  MnCqWrite (Q, 0x7062, (UINT8)(Vic | 0x80));
+
+  // AVI InfoFrame: 16:9, VIC
+  MnCqWrite (Q, 0x7215, 0x28);
+  MnCqWrite (Q, 0x7217, Vic);
+  MnCqWrite (Q, 0x7218, 0x00);
+
+  // Colour & output setup
+  MnCqWrite (Q, CSCMOD, 0xDC);
+  MnCqWrite (Q, C420SET, 0xAA);
+  MnCqWrite (Q, TDPCMODE, 0x4A);
+  MnCqWrite (Q, OUTWSET, 0x00);
+  MnCqWrite (Q, 0x70C4, 0x08);
+  MnCqWrite (Q, 0x70C5, 0x08);
+  MnCqWrite (Q, 0x7096, 0xFF);
+  MnCqWrite (Q, 0x7027, 0x00);
+  MnCqWrite (Q, 0x7020, 0x20);
+  MnCqWrite (Q, 0x700B, 0x01);
+  MnCqWrite (Q, PKTENA, 0x20);
+  MnCqWrite (Q, 0x7096, 0xFF);
+  MnCqWrite (Q, INFENA, INFENA_AVIEN);
+  MnCqWrite (Q, UPDCTRL, 0xD5);
+  MnCqWaitSet (Q, 0x7096, 0x80);
+
+  MnCqMask (Q, 0x7216, 0x00, 0x80);
+  MnCqWrite (Q, 0x7218, 0x00);
+
+  MnCqWrite (Q, 0x7096, 0xFF);
+  MnCqWrite (Q, VMUTECNT, VMUTECNT_LINEWIDTH_90 | VMUTECNT_VMUTE_MUTE_NORMAL);
+  MnCqWrite (Q, 0x7016, 0x04);
+  MnCqWrite (Q, 0x7A88, 0xFF);
+  MnCqWrite (Q, 0x7A83, 0x88);
+  MnCqWrite (Q, INFUPD, 0x40);
+  MnCqWaitSet (Q, 0x7096, 0x80);
+
+  MnCqWrite (Q, 0x7006, 0x02);
+  MnCqWrite (Q, 0x7020, 0x21);
+  MnCqWrite (Q, HDCPEN, 0x00);
+  MnCqWrite (Q, 0x7020, 0x21);
+  MnCqWrite (Q, VMUTECNT, VMUTECNT_LINEWIDTH_90);
+}
+
+/** MN86471A audio input preinit queue (sequence 0). **/
+VOID
+EFIAPI
+MnBuildAudioInput71a (
+  OUT MN_CQ  *Q
+  )
+{
+  MnCqInit (Q);
+  MnCqWrite (Q, 0x70B3, 0x00);
+  MnCqWrite (Q, 0x70B7, 0x0B);
+  MnCqWrite (Q, 0x70A8, 0x24);
+  MnCqMask (Q, 0x70B9, 0x06, 0x06);
+  MnCqMask (Q, 0x70B6, 0x02, 0x0F);
+  MnCqMask (Q, 0x70BA, 0x40, 0x70);
+  MnCqMask (Q, 0x70B2, 0x20, 0xE0);
+  MnCqMask (Q, 0x7257, 0x00, 0xFF);
+  MnCqMask (Q, 0x70B0, 0x01, 0x21);
+  MnCqMask (Q, 0x70BA, 0x00, 0x88);
+  MnCqMask (Q, 0x70B9, 0x01, 0x01);
+}
+
+/** MN86471A audio InfoFrame and output enable queue (sequence 1). **/
+VOID
+EFIAPI
+MnBuildAudioEnable71a (
+  OUT MN_CQ  *Q
+  )
+{
+  MnCqInit (Q);
+  MnCqWrite (Q, 0x7ED8, 0x01);
+  MnCqMask (Q, 0x70B4, 0x00, 0x3E);
+  MnCqMask (Q, 0x70B5, 0x79, 0xFF);
+  MnCqMask (Q, 0x70AB, 0x00, 0xFF);
+  MnCqMask (Q, 0x70B6, 0x02, 0x3F);
+  MnCqMask (Q, 0x70B7, 0x0B, 0x0F);
+  MnCqMask (Q, 0x70AC, 0x00, 0xFF);
+  MnCqMask (Q, 0x70BD, 0x00, 0xFF);
+  MnCqWrite (Q, INFUPD, 0x10);
+  MnCqWrite (Q, UPDCTRL, 0xA2);
+  MnCqWaitSet (Q, 0x7096, 0x80);
+  MnCqWrite (Q, 0x7096, 0xFF);
+  MnCqMask (Q, INFENA, 0x10, 0x10);
+  MnCqWrite (Q, 0x70B1, 0xC0);
 }
 
 /** Closes the queue (its length field) for a sender other than MnCqExec; the request is Q->Buffer, Q->Used bytes. **/

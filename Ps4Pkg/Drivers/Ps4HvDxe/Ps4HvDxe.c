@@ -1314,24 +1314,48 @@ HvImageLoaded (
           // the HDMI bridge's bring-up, kept for a cable that is pulled and plugged back in (HvFan.c)
           STATIC MN_CQ  Q;
           UINTN         N;
+          UINT16        GpuDid;
+          BOOLEAN       Is71a;
+          BOOLEAN       IsCuh12xx;
+          UINT8         Dp[3];
+          BOOLEAN       HaveDp;
 
-          for (N = 0; N < 3; N++) {
-            if (N == 0) {
-              MnBuildEnableVideo (&Q, 16 /* CEA VIC 16: 1920x1080p60, the firmware's mode */, FALSE);
-            } else if (N == 1) {
-              MnBuildAudioInput (&Q);
-            } else {
-              MnBuildAudioEnable (&Q);
-            }
+          GpuDid    = Ps4SbGetGpuDeviceId ();
+          Is71a     = (GpuDid == PS4_PCI_DID_GPU_CUH11XX);
+          IsCuh12xx = (GpuDid == PS4_PCI_DID_GPU_CUH12XX);
+          HaveDp    = Is71a && !EFI_ERROR (MnReadRegs (0x76E1, sizeof (Dp), Dp));
 
-            MnCqFinish (&Q);
-            if (Q.Used <= sizeof (mHvFan.Hdmi[N])) {
-              CopyMem (mHvFan.Hdmi[N], Q.Buffer, Q.Used);
-              mHvFan.HdmiLen[N] = (UINT16)Q.Used;
+          if (!Is71a || HaveDp) {
+            for (N = 0; N < 3; N++) {
+              if (N == 0) {
+                if (Is71a) {
+                  MnBuildEnableVideo71a (&Q, 16 /* CEA VIC 16: 1920x1080p60 */, Dp);
+                } else {
+                  MnBuildEnableVideo (&Q, 16 /* CEA VIC 16: 1920x1080p60, the firmware's mode */, IsCuh12xx);
+                }
+              } else if (N == 1) {
+                if (Is71a) {
+                  MnBuildAudioInput71a (&Q);
+                } else {
+                  MnBuildAudioInput (&Q);
+                }
+              } else {
+                if (Is71a) {
+                  MnBuildAudioEnable71a (&Q);
+                } else {
+                  MnBuildAudioEnable (&Q);
+                }
+              }
+
+              MnCqFinish (&Q);
+              if (Q.Used <= sizeof (mHvFan.Hdmi[N])) {
+                CopyMem (mHvFan.Hdmi[N], Q.Buffer, Q.Used);
+                mHvFan.HdmiLen[N] = (UINT16)Q.Used;
+              }
             }
           }
 
-          DEBUG ((DEBUG_INFO, "PS4HV: HDMI bring-up kept for a re-plug: %d + %d + %d bytes\n", mHvFan.HdmiLen[0], mHvFan.HdmiLen[1], mHvFan.HdmiLen[2]));
+          DEBUG ((DEBUG_INFO, "PS4HV: HDMI bring-up kept for a re-plug (gpu %04x): %d + %d + %d bytes\n", GpuDid, mHvFan.HdmiLen[0], mHvFan.HdmiLen[1], mHvFan.HdmiLen[2]));
         }
         FreePool (Handles);
         gBS->CloseEvent (Event);
