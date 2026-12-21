@@ -207,53 +207,84 @@ static void EnsureUefiLog (void)
 }
 
 // The last boot's firmware log as text: data/4edk2/uefi-log.txt, and on a USB stick when one is in, for reports.
+// Streamed in small pieces (no large allocation), and fenced: a marker file is left while it runs, so if it ever
+// took the app down, the next start skips it instead of failing again.
+static bool CopyRing (int in, const int *outs, unsigned nouts, uint64_t from, uint64_t count, uint32_t size)
+{
+  static char chunk[16 << 10], clean[16 << 10];
+  while (count > 0) {
+    uint64_t at = from % size;
+    size_t want = (size_t)((count < sizeof(chunk)) ? count : sizeof(chunk));
+    if (want > size - at) want = (size_t)(size - at);
+    ssize_t got = pread(in, chunk, want, (off_t)(32 + at));
+    if (got <= 0) return false;
+    size_t n = 0;
+    for (ssize_t i = 0; i < got; i++)
+      if (chunk[i] != '\r' && chunk[i] != 0) clean[n++] = chunk[i];
+    for (unsigned o = 0; o < nouts; o++)
+      if (outs[o] >= 0 && n && write(outs[o], clean, n) != (ssize_t)n) return false;
+    from  += (uint64_t)got;
+    count -= (uint64_t)got;
+  }
+  return true;
+}
+
 static void ExportUefiLog (void)
 {
-  char path[256];
+  char path[256], fence[256];
   snprintf(path, sizeof(path), "%s/uefi-log.bin", kImgDir);
-  int fd = open(path, O_RDONLY);
-  if (fd < 0) return;
-  char *buf = (char *)malloc(kUefiLogBytes);
-  ssize_t got = buf ? read(fd, buf, kUefiLogBytes) : -1;
-  close(fd);
-  struct Hdr { uint32_t sig, ver, size, res; uint64_t head, res2; };
-  Hdr h;
-  if (got < (ssize_t)sizeof(h)) { free(buf); return; }
-  memcpy(&h, buf, sizeof(h));
-  if ((h.sig != 0x474C3450u) || (h.ver != 1) || (h.size == 0) || (h.size > got - (ssize_t)sizeof(h)) || (h.head == 0)) {
-    free(buf);
+  snprintf(fence, sizeof(fence), "%s/uefi-log.exporting", kAppDir);
+  if (FileSize(fence) >= 0) {
+    unlink(fence);
+    LogMsg(true, "Skipped exporting the firmware log: the last attempt did not finish");
     return;
   }
 
-  const char *data = buf + sizeof(h);
-  uint64_t n = (h.head < h.size) ? h.head : h.size;
-  uint64_t start = (h.head < h.size) ? 0 : (h.head % h.size);
-  std::string text;
-  text.reserve(n + 64);
-  if (h.head > h.size) text += "[... earlier lines overwritten ...]\n";
-  for (uint64_t i = 0; i < n; i++) {
-    char c = data[(start + i) % h.size];
-    if (c == '\r' || c == 0) continue;
-    text += c;
+  int in = open(path, O_RDONLY);
+  if (in < 0) return;
+  struct Hdr { uint32_t sig, ver, size, res; uint64_t head, res2; } h;
+  long long fileBytes = FileSize(path);
+  if ((pread(in, &h, sizeof(h), 0) != (ssize_t)sizeof(h)) || (h.sig != 0x474C3450u) || (h.ver != 1) ||
+      (h.size == 0) || (fileBytes < (long long)sizeof(h)) || ((long long)h.size > fileBytes - (long long)sizeof(h)) ||
+      (h.head == 0)) {
+    close(in);
+    return;
   }
-  free(buf);
+
+  int f = open(fence, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (f >= 0) { fsync(f); close(f); }
 
   const char *roots[] = { kAppDir, "/mnt/usb0", "/mnt/usb1" };
-  for (unsigned r = 0; r < sizeof(roots) / sizeof(roots[0]); r++) {
-    char out[256];
-    if (r == 0) snprintf(out, sizeof(out), "%s/uefi-log.txt", roots[r]);
+  char names[3][256];
+  int outs[3];
+  for (unsigned r = 0; r < 3; r++) {
+    outs[r] = -1;
+    if (r == 0) snprintf(names[r], sizeof(names[r]), "%s/uefi-log.txt", roots[r]);
     else {
       DIR *d = opendir(roots[r]);
       if (!d) continue;
       closedir(d);
-      snprintf(out, sizeof(out), "%s/4edk2-uefi-log.txt", roots[r]);
+      snprintf(names[r], sizeof(names[r]), "%s/4edk2-uefi-log.txt", roots[r]);
     }
-    int o = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (o < 0) continue;
-    bool ok = write(o, text.data(), text.size()) == (ssize_t)text.size();
-    close(o);
-    if (ok) LogMsg(false, "Firmware log of the last boot: %s (%u KiB)", out, (unsigned)(text.size() >> 10));
+    outs[r] = open(names[r], O_WRONLY | O_CREAT | O_TRUNC, 0644);
   }
+
+  bool ok = true;
+  if (h.head > h.size) {
+    static const char gap[] = "[... earlier lines overwritten ...]\n";
+    for (unsigned r = 0; r < 3; r++)
+      if (outs[r] >= 0) ok = ok && (write(outs[r], gap, sizeof(gap) - 1) == (ssize_t)(sizeof(gap) - 1));
+    ok = ok && CopyRing(in, outs, 3, h.head % h.size, h.size, h.size);
+  } else {
+    ok = ok && CopyRing(in, outs, 3, 0, h.head, h.size);
+  }
+  close(in);
+  for (unsigned r = 0; r < 3; r++) {
+    if (outs[r] < 0) continue;
+    close(outs[r]);
+    if (ok) LogMsg(false, "Firmware log of the last boot: %s", names[r]);
+  }
+  unlink(fence);
 }
 
 void Mkdirs (void)
