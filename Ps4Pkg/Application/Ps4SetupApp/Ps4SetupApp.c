@@ -3006,6 +3006,8 @@ Ps4SetupMain (
   INT32          OldSel, OldTab;
 
   mImage = ImageHandle;
+  // the boot manager arms its 5-minute watchdog when it starts us: Setup waits for the user, however long
+  gBS->SetWatchdogTimer (0, 0, 0, NULL);
   Status = GfxInit ();
   if (EFI_ERROR (Status)) {
     // no frame buffer or no font: fall back to the stock front page
