@@ -650,7 +650,7 @@ static const char *gpu_name(uint16_t d)
 {
 	switch (d) {
 	case 0x9920: return "Liverpool (fat)";
-	case 0x9922: return "Liverpool (slim, 9922)";
+	case 0x9922: return "Liverpool (fat CUH-12xx)";
 	case 0x9923: return "Liverpool (slim)";
 	case 0x9924: return "Gladius (Pro)";
 	}
