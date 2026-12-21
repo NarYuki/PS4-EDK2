@@ -3,6 +3,8 @@
 #include "core.h"
 #include "update.h"
 #include <stdio.h>
+#include <stdint.h>
+#include <string>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
@@ -176,6 +178,84 @@ static void EnsureSetupNv (void)
   LogMsg(false, "Created %s (firmware settings)", path);
 }
 
+// The firmware's boot log (Ps4BootLog.h, saved by Ps4ImgDiskDxe into this file): a fully allocated 1 MiB file the
+// firmware writes in place, mapped like ps4tpm.nv.  Created empty once.
+static const long long kUefiLogBytes = 1 << 20;
+
+static void EnsureUefiLog (void)
+{
+  char path[256], part[256];
+
+  snprintf(path, sizeof(path), "%s/uefi-log.bin", kImgDir);
+  if (FileSize(path) >= 0) return;
+  snprintf(part, sizeof(part), "%s.part", path);
+  unlink(part);
+  int fd = open(part, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (fd < 0) return;
+  static char zero[64 << 10];
+  bool ok = true;
+  for (long long done = 0; ok && done < kUefiLogBytes; done += sizeof(zero))
+    ok = write(fd, zero, sizeof(zero)) == (ssize_t)sizeof(zero);
+  ok = ok && (fsync(fd) == 0);
+  close(fd);
+  if (!ok || (FileSize(part) != kUefiLogBytes) || (rename(part, path) != 0)) {
+    unlink(part);
+    LogMsg(true, "Could not create %s", path);
+    return;
+  }
+  LogMsg(false, "Created %s (firmware boot log)", path);
+}
+
+// The last boot's firmware log as text: data/4edk2/uefi-log.txt, and on a USB stick when one is in, for reports.
+static void ExportUefiLog (void)
+{
+  char path[256];
+  snprintf(path, sizeof(path), "%s/uefi-log.bin", kImgDir);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return;
+  char *buf = (char *)malloc(kUefiLogBytes);
+  ssize_t got = buf ? read(fd, buf, kUefiLogBytes) : -1;
+  close(fd);
+  struct Hdr { uint32_t sig, ver, size, res; uint64_t head, res2; };
+  Hdr h;
+  if (got < (ssize_t)sizeof(h)) { free(buf); return; }
+  memcpy(&h, buf, sizeof(h));
+  if ((h.sig != 0x474C3450u) || (h.ver != 1) || (h.size == 0) || (h.size > got - (ssize_t)sizeof(h)) || (h.head == 0)) {
+    free(buf);
+    return;
+  }
+
+  const char *data = buf + sizeof(h);
+  uint64_t n = (h.head < h.size) ? h.head : h.size;
+  uint64_t start = (h.head < h.size) ? 0 : (h.head % h.size);
+  std::string text;
+  text.reserve(n + 64);
+  if (h.head > h.size) text += "[... earlier lines overwritten ...]\n";
+  for (uint64_t i = 0; i < n; i++) {
+    char c = data[(start + i) % h.size];
+    if (c == '\r' || c == 0) continue;
+    text += c;
+  }
+  free(buf);
+
+  const char *roots[] = { kAppDir, "/mnt/usb0", "/mnt/usb1" };
+  for (unsigned r = 0; r < sizeof(roots) / sizeof(roots[0]); r++) {
+    char out[256];
+    if (r == 0) snprintf(out, sizeof(out), "%s/uefi-log.txt", roots[r]);
+    else {
+      DIR *d = opendir(roots[r]);
+      if (!d) continue;
+      closedir(d);
+      snprintf(out, sizeof(out), "%s/4edk2-uefi-log.txt", roots[r]);
+    }
+    int o = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (o < 0) continue;
+    bool ok = write(o, text.data(), text.size()) == (ssize_t)text.size();
+    close(o);
+    if (ok) LogMsg(false, "Firmware log of the last boot: %s (%u KiB)", out, (unsigned)(text.size() >> 10));
+  }
+}
+
 void Mkdirs (void)
 {
   char p[256];
@@ -186,6 +266,7 @@ void Mkdirs (void)
   mkdir(kBootDir, 0777);
   EnsureTpmNv();
   EnsureSetupNv();
+  EnsureUefiLog();
 }
 
 // libc's struct stat does not match the Orbis kernel layout: size via lseek
@@ -262,6 +343,7 @@ void Commit (const char *dst)
 void Init ()
 {
   Mkdirs();
+  ExportUefiLog();
   LogMsg(false, "Ready. Firmware: %s   Images: %s", kBootDir, kImgDir);
 }
 

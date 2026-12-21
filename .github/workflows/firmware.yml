@@ -15,6 +15,7 @@ permissions:
 
 env:
   EDK2_TAG: edk2-stable202611
+  OO_TAG: v0.5.4
 
 jobs:
   firmware:
@@ -91,5 +92,91 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ inputs.version || github.sha }}
+          path: out/
+          retention-days: 7
+
+  app:
+    # 42EDK II (the Orbis app) with this firmware inside.  With a version the app trusts the release key
+    # (only its public half is derived here); without one, a throw-away key.
+    needs: firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware-${{ inputs.version || github.sha }}
+          path: fw
+
+      - name: Packages
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y build-essential clang lld llvm python3 openssl
+
+      - name: Restore OpenOrbis toolchain
+        id: oo
+        uses: actions/cache/restore@v4
+        with:
+          path: tools/oo
+          key: oo-${{ env.OO_TAG }}-ssl11
+
+      - name: OpenOrbis toolchain
+        if: steps.oo.outputs.cache-hit != 'true'
+        run: |
+          rm -rf tools/oo && mkdir -p tools/oo/OpenOrbis tools/oo/ssl11
+          curl -fsSL "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/$OO_TAG/toolchain-llvm-18.tar.gz" \
+            | tar -xz -C tools/oo/OpenOrbis
+          # PkgTool.Core needs OpenSSL 1.1
+          curl -fsSL -o "$RUNNER_TEMP/ssl.deb" http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
+          dpkg-deb -x "$RUNNER_TEMP/ssl.deb" "$RUNNER_TEMP/ssl" && cp "$RUNNER_TEMP"/ssl/usr/lib/x86_64-linux-gnu/lib*.so.1.1 tools/oo/ssl11/
+
+      - name: Save OpenOrbis toolchain
+        if: steps.oo.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: tools/oo
+          key: ${{ steps.oo.outputs.cache-primary-key }}
+
+      - name: Application verification key
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_KEY: ${{ inputs.version && secrets.MANAGER_ED25519_PEM || '' }}
+        run: |
+          TC=$(dirname "$(find tools/oo/OpenOrbis -type f -name link.x | head -1)")
+          echo "OO_TOOLCHAIN=$(realpath "$TC")" >> "$GITHUB_ENV"
+          mkdir -p 4edk2/build
+          umask 077
+          if [ -n "$VERSION" ]; then
+            test -n "$RELEASE_KEY" || { echo "Missing MANAGER_ED25519_PEM"; exit 1; }
+            printf '%s\n' "$RELEASE_KEY" | openssl pkey -pubout -outform DER > 4edk2/build/public.der
+            python3 4edk2/tools/app_index.py header 4edk2/build/public.der 4edk2/build/release_key.h
+          else
+            openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/app.pem"
+            python3 4edk2/tools/app_index.py public "$RUNNER_TEMP/app.pem" 4edk2/build/release_key.h
+            rm -f "$RUNNER_TEMP/app.pem"
+          fi
+
+      - name: 42EDK II package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir -p 4edk2/assets
+          cp fw/ps4-uefi.bin 4edk2/assets/ps4-uefi.bin
+          # vX.Y.Z is APP_VER X.YZ (v1.0.4 -> 1.04); other builds 0.99
+          if [[ "$VERSION" =~ ^v([0-9]{1,2})\.([0-9])\.([0-9])$ ]]; then
+            ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
+          else
+            ver=0.99
+          fi
+          make -C 4edk2 TOOLCHAIN="$OO_TOOLCHAIN" VERSION="$ver"
+          rm -rf out && mkdir out
+          cp 4edk2/*.pkg 4edk2/build/42edk2.self out/
+          echo "$ver" > out/APP_VER
+          cd out && sha256sum * | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ inputs.version || github.sha }}
           path: out/
           retention-days: 7

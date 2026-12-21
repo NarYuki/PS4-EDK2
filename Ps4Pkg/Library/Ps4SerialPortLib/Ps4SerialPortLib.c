@@ -12,6 +12,7 @@
 #undef SerialPortWrite
 
 #include <Ps4EarlyCon.h>
+#include <Ps4BootLog.h>
 
 /** TRUE once this module may no longer touch the console page (runtime variant: after ExitBootServices). **/
 BOOLEAN  mPs4EarlyConOff;
@@ -81,6 +82,13 @@ SerialPortWrite (
   }
 
   if (!mPs4EarlyConOff && (Buffer != NULL) && (NumberOfBytes != 0)) {
+    PS4_BOOT_LOG  *Log;
+
+    Log = Ps4BootLogActive ();                 // the boot log ring (Ps4BootLog.h), saved to the drive later
+    if (Log != NULL) {
+      Ps4BootLogWrite (Log, (CONST CHAR8 *)Buffer, NumberOfBytes);
+    }
+
     Con = Ps4EconActive ();
     if (Con != NULL) {
       Ps4EconWrite (Con, (CONST CHAR8 *)Buffer, NumberOfBytes);

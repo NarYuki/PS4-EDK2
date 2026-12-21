@@ -42,6 +42,7 @@
 #include <Library/Ps4FanLib.h>
 #include <Library/Mn864729Lib.h>
 #include "HvFan.h"
+#include <Protocol/Ps4BootLogSave.h>
 
 UINT64 EFIAPI HvExitC (UINT8 *Vmcb, VOID *G);
 extern UINT8  HvApStart[], HvApEnd[], HvApGdtrBase[], HvApPm32Off[], HvApBaseImm[], HvApLm64Off[], HvApLm64Entry[], HvApPm32Entry[], HvApCr3[], HvApTarget[], HvApTable[];
@@ -688,6 +689,33 @@ HvQuiesce147 (
   }
 }
 
+/** A disk for the OS: a name ending in .img (42EDK II's diskN.img). **/
+STATIC
+BOOLEAN
+IsDiskImage (
+  IN CONST CHAR8  *Name
+  )
+{
+  UINTN  Len = AsciiStrLen (Name);
+
+  return (Len > 4) && (AsciiStrCmp (Name + Len - 4, ".img") == 0);
+}
+
+/** Save the boot log to the drive (Ps4ImgDiskDxe), with the hypervisor's lines up to the OS's start. **/
+STATIC
+VOID
+HvSaveBootLog (
+  VOID
+  )
+{
+  EFI_GUID                    Guid = PS4_BOOT_LOG_SAVE_PROTOCOL_GUID;
+  PS4_BOOT_LOG_SAVE_PROTOCOL  *Save;
+
+  if (!EFI_ERROR (gBS->LocateProtocol (&Guid, NULL, (VOID **)&Save))) {
+    Save->Save ();
+  }
+}
+
 /**
   Before the guest starts: if Ps4ImgDiskDxe published an image, copy what the
   host side needs to reach it without the firmware (HvDisk.c) - the extent
@@ -717,24 +745,29 @@ HvDiskPrepare (
   if ((Hob == NULL) ||
       EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &ImgGuid, NULL, &Count, &Handles)))
   {
+    DEBUG ((DEBUG_ERROR, "PS4HV: %a: the OS gets no virtual disk\n", (Hob == NULL) ? "no drive key" : "no disk image mapped"));
     return;
   }
 
-  // the first image is the guest's disk (not one of the firmware's NV files: ps4tpm.nv, ps4setup.nv)
+  // the first image is the guest's disk: a .img file, not one of the firmware's own files (ps4tpm.nv,
+  // ps4setup.nv, uefi-log.bin)
   for (Index = 0; Index < Count; Index++) {
-    if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &ImgGuid, (VOID **)&Img)) &&
-        (AsciiStrCmp (Img->Name, "ps4tpm.nv") != 0) && (AsciiStrCmp (Img->Name, "ps4setup.nv") != 0))
-    {
+    if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &ImgGuid, (VOID **)&Img)) && IsDiskImage (Img->Name)) {
       Handles[0] = Handles[Index];
       break;
     }
   }
 
-  if (EFI_ERROR (gBS->HandleProtocol (Handles[0], &ImgGuid, (VOID **)&Img)) ||
-      (AsciiStrCmp (Img->Name, "ps4tpm.nv") == 0) || (AsciiStrCmp (Img->Name, "ps4setup.nv") == 0) ||
-      EFI_ERROR (gBS->HandleProtocol (Handles[0], &gEfiBlockIoProtocolGuid, (VOID **)&BlockIo)) ||
+  if (EFI_ERROR (gBS->HandleProtocol (Handles[0], &ImgGuid, (VOID **)&Img)) || !IsDiskImage (Img->Name)) {
+    DEBUG ((DEBUG_ERROR, "PS4HV: no .img disk image: the OS gets no virtual disk\n"));
+    FreePool (Handles);
+    return;
+  }
+
+  if (EFI_ERROR (gBS->HandleProtocol (Handles[0], &gEfiBlockIoProtocolGuid, (VOID **)&BlockIo)) ||
       (Img->Crypt == NULL) || (Img->ExtentCount == 0))
   {
+    DEBUG ((DEBUG_ERROR, "PS4HV: %a cannot be the OS's disk (no write path or no map): no virtual disk\n", Img->Name));
     FreePool (Handles);
     return;
   }
@@ -1362,6 +1395,7 @@ HvImageLoaded (
         FreePool (Handles);
         gBS->CloseEvent (Event);
         HvLaunch ();
+        HvSaveBootLog ();                        // launched or not: the lines up to here, for 42EDK II
         return;
       }
     }

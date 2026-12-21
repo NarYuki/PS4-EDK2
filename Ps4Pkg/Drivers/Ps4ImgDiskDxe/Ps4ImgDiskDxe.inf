@@ -21,9 +21,11 @@
   DebugLib
   DevicePathLib
   MemoryAllocationLib
+  PrintLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   UefiLib
+  UefiRuntimeServicesTableLib
 
 [Protocols]
   gEfiBlockIoProtocolGuid

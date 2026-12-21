@@ -28,6 +28,8 @@
 #include <Protocol/SimplePointer.h>
 #include <Protocol/SimpleTextInEx.h>
 #include <Library/Ps4FanLib.h>
+#include <Ps4Diag.h>
+#include <Protocol/Ps4BootLogSave.h>
 
 #define FW_VERSION  ((CONST CHAR16 *)FixedPcdGetPtr (PcdFirmwareVersionString))
 
@@ -547,6 +549,82 @@ BuildBoot (
   Action (IdRescan, L"Rescan devices", NULL, L"Connect every controller again and refresh the boot and storage lists (new USB sticks).");
 }
 
+/**
+  Why the image list looks the way it does (Ps4Diag.h), and whether the
+  hypervisor - which gives the OS the image as its NVMe disk - can run here.
+**/
+STATIC
+VOID
+BuildDiskDiag (
+  VOID
+  )
+{
+  STATIC CONST CHAR16  *Msg[] = {
+    L"Not unlocked: no drive key in this boot",
+    L"Not unlocked: no drive key in this boot",
+    L"Not unlocked: the CPU has no AES-NI",
+    L"Not unlocked: the decryption self test failed",
+    L"Key loaded, but no PS4 user partition was found",
+    L"The user partition does not decrypt with this key",
+    L"Unlocked, but the images were not read",
+    L"Unlocked, but the filesystem is not readable",
+    L"No /data/4edk2/img folder: start 42EDK II on the PS4 once",
+    L"No images in /data/4edk2/img: create one with 42EDK II",
+    L"Unlocked, images found",
+    L"Image skipped",
+    L"Image is read-only"
+  };
+  EFI_GUID                    Guid     = PS4_DIAG_GUID;
+  EFI_GUID                    SaveGuid = PS4_BOOT_LOG_SAVE_PROTOCOL_GUID;
+  PS4_BOOT_LOG_SAVE_PROTOCOL  *Save;
+  PS4_DISK_DIAG               D;
+  UINTN                       Size;
+  UINT32                      Ecx, Edx, MaxExt;
+  CONST CHAR16                *Hv;
+
+  // the boot log so far, for 42EDK II (data/4edk2/img/uefi-log.bin)
+  if (!EFI_ERROR (gBS->LocateProtocol (&SaveGuid, NULL, (VOID **)&Save))) {
+    Save->Save ();
+  }
+
+  ZeroMem (&D, sizeof (D));
+  Size = sizeof (D);
+  if (EFI_ERROR (gRT->GetVariable (PS4_DIAG_DISK_NAME, &Guid, NULL, &Size, &D)) || (D.Code >= ARRAY_SIZE (Msg))) {
+    D.Code = Ps4DiskNone;
+  }
+
+  D.Detail[sizeof (D.Detail) - 1] = 0;
+  if (D.Detail[0] != 0) {
+    Info (L"Internal drive", L"What the firmware found on the PS4's internal drive in this boot.", L"%s  (%a)", Tr (Msg[D.Code]), D.Detail);
+  } else {
+    Info (L"Internal drive", L"What the firmware found on the PS4's internal drive in this boot.", L"%s", Tr (Msg[D.Code]));
+  }
+
+  // the hypervisor needs AMD-V (SVM), not locked off, with nested paging
+  AsmCpuid (0x80000000, &MaxExt, NULL, NULL, NULL);
+  Ecx = 0;
+  Edx = 0;
+  if (MaxExt >= 0x80000001) {
+    AsmCpuid (0x80000001, NULL, NULL, &Ecx, NULL);
+  }
+
+  if ((MaxExt >= 0x8000000A) && ((Ecx & BIT2) != 0)) {
+    AsmCpuid (0x8000000A, NULL, NULL, NULL, &Edx);
+  }
+
+  if ((Ecx & BIT2) == 0) {
+    Hv = L"Unavailable: this CPU has no AMD-V; Windows cannot run";
+  } else if ((AsmReadMsr64 (0xC0010114) & BIT4) != 0) {
+    Hv = L"Unavailable: AMD-V is locked off; Windows cannot run";
+  } else if ((Edx & BIT0) == 0) {
+    Hv = L"Unavailable: no nested paging; Windows cannot run";
+  } else {
+    Hv = L"Available: the first image becomes the OS's NVMe disk";
+  }
+
+  Info (L"Hypervisor", L"The hypervisor gives Windows its clock and the image as an NVMe disk.", L"%s", Tr (Hv));
+}
+
 STATIC
 VOID
 BuildStorage (
@@ -590,6 +668,8 @@ BuildStorage (
   if (!Any) {
     Info (L"No images found", L"Create them with 42EDK II on the PS4.", L"");
   }
+
+  BuildDiskDiag ();
 }
 
 STATIC

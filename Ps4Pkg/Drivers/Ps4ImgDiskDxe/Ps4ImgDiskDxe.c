@@ -27,12 +27,16 @@
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Protocol/BlockIo.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/Ps4HddCrypt.h>
 #include <Protocol/Ps4ImgDisk.h>
+#include <Protocol/Ps4BootLogSave.h>
+#include <Ps4BootLog.h>
+#include <Ps4Diag.h>
 #include "Ufs2.h"
 
 // last device path node of Ps4HddCryptDxe's decrypted view
@@ -63,6 +67,30 @@ typedef struct {
 #define IMG_FROM_BLOCK_IO(a)  CR (a, IMG_DISK, BlockIo, IMG_SIGNATURE)
 
 STATIC EFI_GUID  mPrivateBlockIoGuid = PS4_IMG_PRIVATE_BLOCK_IO_GUID;
+
+#define LOG_INDEX  (MAX_IMAGES + 2)    // uefi-log.bin: the boot log ring is saved into it (Ps4BootLog.h)
+
+STATIC VOID  *mLogImg;                 // its IMG_DISK while mapped and writable
+
+STATIC EFI_STATUS EFIAPI SaveBootLog (VOID);
+
+// the first problem with an image in this pass, for Setup (Ps4Diag.h)
+STATIC UINT32  mDiagCode;
+STATIC CHAR8   mDiagDetail[60];
+
+STATIC
+VOID
+DiagImage (
+  IN UINT32       Code,
+  IN CONST CHAR8  *Name,
+  IN CONST CHAR8  *Why
+  )
+{
+  if (mDiagCode == 0) {
+    mDiagCode = Code;
+    AsciiSPrint (mDiagDetail, sizeof (mDiagDetail), "%a: %a", Name, Why);
+  }
+}
 STATIC EFI_GUID  mCryptNodeGuid     = PS4_HDD_CRYPT_NODE_GUID;
 STATIC EFI_GUID  mCryptProtocolGuid = PS4_HDD_CRYPT_PROTOCOL_GUID;
 STATIC EFI_GUID  mImgDiskGuid       = PS4_IMG_DISK_PROTOCOL_GUID;
@@ -575,6 +603,7 @@ PublishImage (
 
   if (((Inode.Mode & 0xF000) != 0x8000) || (Inode.Size == 0) || ((Inode.Size % Fs->Bsize) != 0)) {
     DEBUG ((DEBUG_ERROR, "PS4IMG: %a: mode %x size %ld is not usable as a disk\n", Name, Inode.Mode, Inode.Size));
+    DiagImage (Ps4DiskImageSkipped, Name, "not a whole number of blocks");
     return EFI_UNSUPPORTED;
   }
 
@@ -590,6 +619,7 @@ PublishImage (
   Status = MapImage (Fs, &Inode, Parent->Media->LastBlock + 1, &Img->Extents, &Img->ExtentCount);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "PS4IMG: %a: cannot be mapped: %r\n", Name, Status));
+    DiagImage (Ps4DiskImageSkipped, Name, "holes or blocks outside data areas");
     FreeImage (Img);
     return Status;
   }
@@ -618,6 +648,10 @@ PublishImage (
     Why                 = "read-only: write test failed";
   } else {
     Why = "writable";
+  }
+
+  if (Img->Media.ReadOnly && (Index < MAX_IMAGES)) {
+    DiagImage (Ps4DiskImageReadOnly, Name, Why + 11);   // past "read-only: "
   }
 
   Img->Info.Sectors     = Img->Media.LastBlock + 1;
@@ -662,6 +696,10 @@ PublishImage (
          Img->Handle,
          EFI_OPEN_PROTOCOL_BY_CHILD_CONTROLLER
          );
+
+  if ((Index == LOG_INDEX) && !Img->Media.ReadOnly) {
+    mLogImg = Img;
+  }
 
   DEBUG ((
     DEBUG_INFO,
@@ -807,6 +845,7 @@ ImgStart (
   Status = Ufs2Mount (Fs, FsRead, BlockIo);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "PS4IMG: user partition is not a UFS2 this driver understands: %r\n", Status));
+    Ps4DiagDisk (Ps4DiskNotUfs2, NULL);
     goto Done;
   }
 
@@ -825,6 +864,7 @@ ImgStart (
     Status = Ufs2Lookup (Fs, &Dir, Dirs[Index], &Ino, &Type);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_INFO, "PS4IMG: no \"%a\" (%r); the directory above it holds:\n", Dirs[Index], Status));
+      Ps4DiagDisk (Ps4DiskNoImgDir, NULL);
       List->Log = TRUE;
       Ufs2ReadDir (Fs, &Dir, ListEntry, List);
       break;
@@ -841,8 +881,20 @@ ImgStart (
 
   if (!EFI_ERROR (Status)) {
     DEBUG ((DEBUG_INFO, "PS4IMG: %d image(s) in data/4edk2/img\n", (UINT32)List->Count));
+    mDiagCode = 0;
     for (Index = 0; Index < List->Count; Index++) {
       PublishImage (This, Controller, BlockIo, Path, Fs, Crypt, List->Ino[Index], List->Name[Index], (UINT32)Index);
+    }
+
+    if (List->Count == 0) {
+      Ps4DiagDisk (Ps4DiskNoImages, NULL);
+    } else if (mDiagCode != 0) {
+      Ps4DiagDisk (mDiagCode, mDiagDetail);
+    } else {
+      CHAR8  N[8];
+
+      AsciiSPrint (N, sizeof (N), "%d", (UINT32)List->Count);
+      Ps4DiagDisk (Ps4DiskImagesOk, N);
     }
 
     // the firmware TPM's NV file (Ps4HvDxe HvTpm.c): mapped like an image,
@@ -855,6 +907,12 @@ ImgStart (
     // change loses them
     if (!EFI_ERROR (Ufs2Lookup (Fs, &Dir, "ps4setup.nv", &Ino, &Type)) && (Type == UFS2_DT_REG)) {
       PublishImage (This, Controller, BlockIo, Path, Fs, Crypt, Ino, "ps4setup.nv", MAX_IMAGES + 1);
+    }
+
+    // the boot log's file (42EDK II creates it): saved into at ReadyToBoot and by the hypervisor and Setup
+    if (!EFI_ERROR (Ufs2Lookup (Fs, &Dir, "uefi-log.bin", &Ino, &Type)) && (Type == UFS2_DT_REG)) {
+      PublishImage (This, Controller, BlockIo, Path, Fs, Crypt, Ino, "uefi-log.bin", LOG_INDEX);
+      SaveBootLog ();                   // now already: a boot that hangs later still leaves this much
     }
   }
 
@@ -952,6 +1010,10 @@ ImgStop (
       continue;
     }
 
+    if ((VOID *)Img == mLogImg) {
+      mLogImg = NULL;
+    }
+
     FreeImage (Img);
   }
 
@@ -967,6 +1029,59 @@ STATIC EFI_DRIVER_BINDING_PROTOCOL  mImgDriverBinding = {
   NULL
 };
 
+/**
+  Write the boot log ring (Ps4BootLog.h) to uefi-log.bin: header and text as
+  they are in memory, as much as the file holds.  42EDK II turns it into text.
+**/
+STATIC
+EFI_STATUS
+EFIAPI
+SaveBootLog (
+  VOID
+  )
+{
+  IMG_DISK      *Img = (IMG_DISK *)mLogImg;
+  PS4_BOOT_LOG  *Log;
+  VOID          *Copy;
+  UINTN         Bytes;
+  EFI_STATUS    Status;
+
+  Log = Ps4BootLogActive ();
+  if ((Img == NULL) || (Log == NULL)) {
+    return EFI_NOT_READY;
+  }
+
+  Bytes = (UINTN)MIN ((UINT64)PS4_BOOT_LOG_BYTES, MultU64x32 (Img->Media.LastBlock + 1, SECTOR));
+  Bytes &= ~(UINTN)(SECTOR - 1);
+  Copy   = AllocatePool (Bytes);               // a still picture: the write itself prints to the ring
+  if ((Bytes == 0) || (Copy == NULL)) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  CopyMem (Copy, Log, Bytes);
+  Status = Img->BlockIo.WriteBlocks (&Img->BlockIo, Img->Media.MediaId, 0, Bytes, Copy);
+  if (!EFI_ERROR (Status)) {
+    Status = Img->BlockIo.FlushBlocks (&Img->BlockIo);
+  }
+
+  FreePool (Copy);
+  DEBUG ((DEBUG_INFO, "PS4IMG: boot log (%ld bytes so far) saved to uefi-log.bin: %r\n", Log->Head, Status));
+  return Status;
+}
+
+STATIC PS4_BOOT_LOG_SAVE_PROTOCOL  mLogSave = { SaveBootLog };
+
+STATIC
+VOID
+EFIAPI
+LogAtReadyToBoot (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  SaveBootLog ();
+}
+
 EFI_STATUS
 EFIAPI
 Ps4ImgDiskDxeEntry (
@@ -974,5 +1089,11 @@ Ps4ImgDiskDxeEntry (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
+  EFI_GUID    SaveGuid = PS4_BOOT_LOG_SAVE_PROTOCOL_GUID;
+  EFI_HANDLE  Handle   = NULL;
+  EFI_EVENT   Ev;
+
+  gBS->InstallMultipleProtocolInterfaces (&Handle, &SaveGuid, &mLogSave, NULL);
+  EfiCreateEventReadyToBootEx (TPL_CALLBACK, LogAtReadyToBoot, NULL, &Ev);
   return EfiLibInstallDriverBinding (ImageHandle, SystemTable, &mImgDriverBinding, ImageHandle);
 }

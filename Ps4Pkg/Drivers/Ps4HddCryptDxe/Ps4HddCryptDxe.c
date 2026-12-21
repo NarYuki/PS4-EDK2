@@ -39,6 +39,7 @@
 #include <Protocol/Ps4HddCrypt.h>
 #include <Protocol/Ps4DiskGuard.h>
 #include <Library/Ps4XtsLib.h>
+#include <Ps4Diag.h>
 
 #define PS4_USER_PARTITION_TYPE_GUID \
   { 0xC638477A, 0xE002, 0x4B57, { 0xA4, 0x54, 0xA2, 0x7F, 0xB6, 0x3A, 0x33, 0xA8 } }
@@ -444,6 +445,7 @@ CryptStart (
     Status = FindIvOffset (BlockIo, PartitionNumber (ParentPath), &IvOffset);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "PS4HDD: user partition does not decrypt to UFS2 with this key: %r\n", Status));
+      Ps4DiagDisk (Ps4DiskNoDecrypt, NULL);
     }
   }
 
@@ -485,6 +487,7 @@ CryptStart (
   }
 
   if (!EFI_ERROR (Status)) {
+    Ps4DiagDisk (Ps4DiskDecrypted, NULL);
     Status = gBS->InstallMultipleProtocolInterfaces (
                     &Dev->Handle,
                     &gEfiDevicePathProtocolGuid,
@@ -671,20 +674,24 @@ Ps4HddCryptDxeEntry (
   Hob = GetFirstGuidHob (&KeyGuid);
   if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) < sizeof (PS4_HDD_KEY_HOB))) {
     DEBUG ((DEBUG_INFO, "PS4HDD: no drive key from the loader, the internal drive stays locked\n"));
+    Ps4DiagDisk (Ps4DiskNoKey, NULL);
     return EFI_UNSUPPORTED;
   }
 
   AsmCpuid (1, NULL, NULL, &Ecx, NULL);
   if ((Ecx & BIT25) == 0) {
     DEBUG ((DEBUG_ERROR, "PS4HDD: no AES-NI\n"));
+    Ps4DiagDisk (Ps4DiskNoAesNi, NULL);
     return EFI_UNSUPPORTED;
   }
 
   if (!XtsSelfTest ()) {
     DEBUG ((DEBUG_ERROR, "PS4HDD: XTS self test failed\n"));
+    Ps4DiagDisk (Ps4DiskSelfTest, NULL);
     return EFI_DEVICE_ERROR;
   }
 
   Ps4XtsSetKey (&mXts, ((PS4_HDD_KEY_HOB *)GET_GUID_HOB_DATA (Hob))->Key);
+  Ps4DiagDisk (Ps4DiskKeyReady, NULL);
   return EfiLibInstallDriverBinding (ImageHandle, SystemTable, &mCryptDriverBinding, ImageHandle);
 }

@@ -12,6 +12,7 @@
 #include "vram.h"
 #include "display.h"
 #include "../Ps4Pkg/Include/Ps4EarlyCon.h"
+#include "../Ps4Pkg/Include/Ps4BootLog.h"
 #include "../Ps4Pkg/Include/Guid/Ps4WarmReset.h"
 #include "../Ps4Pkg/Include/Guid/Ps4HddKey.h"
 #include "../Ps4Pkg/Include/Guid/Ps4GpuFw.h"
@@ -153,8 +154,14 @@ static uint32_t econ_len;
 static int econ_ready;
 static int econ_on = 1; /* Buffer until the boot settings are available. */
 
+/* Boot log ring for the firmware to save (Ps4BootLog.h): set up once the
+ * loader's own place in memory is known (boot_log_start). */
+static int blog_ready;
+
 static void econ_out(const char *s, unsigned long n)
 {
+	if (blog_ready)
+		Ps4BootLogWrite((PS4_BOOT_LOG *)PS4_BOOT_LOG_PHYS, s, n);
 	PS4_EARLY_CON *c = econ_ready ? Ps4EconActive() : 0;
 	if (c) {
 		Ps4EconWrite(c, s, n);
@@ -1105,6 +1112,15 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	 * which takes the running output over (Ps4EarlyCon.h). */
 	int info_screen = 0;
 	int display_page = !(PS4_EARLY_CON_PHYS + 4096 > self_lo && PS4_EARLY_CON_PHYS < self_hi);
+	int log_area = !(PS4_BOOT_LOG_PHYS + PS4_BOOT_LOG_BYTES > self_lo && PS4_BOOT_LOG_PHYS < self_hi);
+	if (log_area) {
+		/* what was printed so far waits in econ_log (while the log is on) */
+		Ps4BootLogInit();
+		Ps4BootLogWrite((PS4_BOOT_LOG *)PS4_BOOT_LOG_PHYS, econ_log, econ_len);
+		blog_ready = 1;
+	} else {
+		puts_("boot log       = off (its area overlaps the loader)\n");
+	}
 	{
 		PS4_EARLY_CON *con = (PS4_EARLY_CON *)PS4_EARLY_CON_PHYS;
 		if (!display_page) {
@@ -1327,6 +1343,8 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 		hob_alloc(WARM_BASE, WARM_SIZE, EfiReservedMemoryType);
 	if (display_page)
 		hob_alloc(PS4_EARLY_CON_PHYS, 4096, EfiReservedMemoryType);
+	if (log_area)
+		hob_alloc(PS4_BOOT_LOG_PHYS, PS4_BOOT_LOG_BYTES, EfiReservedMemoryType);
 	hob_alloc(UPL_BASE, UPL_IMAGE_SIZE, EfiBootServicesCode);
 	hob_alloc(UEFI_FV_ADDR, ufv_sz, EfiBootServicesData);
 	hob_alloc(BDS_FV_ADDR, bfv_sz, EfiBootServicesData);
