@@ -8,10 +8,22 @@ PS4-EDK2 は、GoldHEN を導入した PlayStation 4 で Windows 10 / 11 を起�
 PS4 用アプリ **42EDK II** で内蔵ドライブに仮想ディスクを作成し、UEFI ファームウェアを起動します。
 Windows からは、この仮想ディスクが NVMe ドライブとして認識されます。
 
+> [!WARNING]
+> ドライバは未完成です。セキュリティ上の脆弱性を生んだり、マルウェアに対して無防備になったり、インストールした OS に深刻な損傷を与えたりする可能性があります。
+>
+> 脱獄とこのプロジェクトの性質上、生じうるいかなる損害、データの消失、セキュリティ上の問題、その他の結果についても、私たちは一切の責任を負いません。すべて自己責任でお使いください。
+
 > [!IMPORTANT]
 > Windows ドライバは Microsoft の署名を受けていない非公式ドライバです。テスト署名版（**Secure Boot オフ**、テストモード）か、
 > CKS 版（**Secure Boot オン**、custom kernel signers。Windows 10 では非公式な方法）のどちらかを使います。
 > 動作を確認したのは PS4 Slim（CUH-2100A、システムソフトウェア 12.50）1 台です。
+
+> [!CAUTION]
+> **GPU ドライバ：現状ゲーム用途には向きません。** GPU ドライバ（ps4gpu）は、AMD の未公開の開発キット用 GPU マイクロコードで開発・調整しました。
+> 配布版のドライバは、ファームウェアが起動のたびにお使いの PS4 のシステムソフトウェアから取り出すマイクロコードで動作し、こちらへの最適化はまだ済んでいません。
+> デスクトップ、ブラウザ、動画は動きますが、ゲームは遅い、カクつく、固まることがあります。
+> 開発キットのマイクロコードをご自身でお持ちの場合は、それ向けにビルドしたドライバが最も安定し、完成度の高い構成です。私たちのテストでは GTA IV、Muse Dash、Minecraft がすべて問題なく動きました。[開発キットのマイクロコード向けのビルド](ps4gpu.md#開発キットのマイクロコード向けのビルド)をご覧ください。
+> このマイクロコードは本プロジェクトでは提供しておらず、再配布も禁止です。
 
 ## はじめに
 
@@ -29,16 +41,27 @@ GPU アクセラレーションはインストール直後は無効です。`ps4
 
 UEFI の設定画面を開くには、42EDK II で「起動」を選び、ロゴの表示中に **F2**、**Esc**、**↓** のいずれかを押します。
 
+## 機種別の動作状況
+
+v1.0.4 までに届いた報告をもとにしています。報告の多くは v1.0.4 の修正より前の v1.0.3 以前によるものです。
+
+| 機種 | UEFI と設定画面 | Windows | GPU ドライバ（ps4gpu） | 報告 |
+| --- | --- | --- | --- | --- |
+| PS4 Slim CUH-2xxx | 動作 | 動作 | 動作 | 開発者が確認済み。映像が出ない、仮想ディスクが出ないという報告もあるため、起動ログをお送りください（[#27](https://github.com/NarYuki/PS4-EDK2/issues/27)、[#38](https://github.com/NarYuki/PS4-EDK2/issues/38)） |
+| PS4 初期型 CUH-12xx | 動作（HDMI は v1.0.4 から） | 動作：Windows 10 22H2、有線 LAN・Wi-Fi も動作 | 未対応：テスト待ち（[#33](https://github.com/NarYuki/PS4-EDK2/pull/33)） | [#26](https://github.com/NarYuki/PS4-EDK2/issues/26)、[#29](https://github.com/NarYuki/PS4-EDK2/pull/29) |
+| PS4 初期型 CUH-10xx/11xx | 動作（HDMI と USB は v1.0.4 から） | CPU が AMD-V なしと報告する機種では不可（CUH-1108 で確認） | 未対応：テスト待ち（[#33](https://github.com/NarYuki/PS4-EDK2/pull/33)） | [#29](https://github.com/NarYuki/PS4-EDK2/pull/29)、[#34](https://github.com/NarYuki/PS4-EDK2/pull/34) |
+| PS4 Pro CUH-7xxx | UEFI と Windows セットアップまで到達 | セットアップが止まる、USB が切れる。v1.0.4 で修正済み・未検証 | Pro の GPU 用ドライバなし | [#32](https://github.com/NarYuki/PS4-EDK2/issues/32)、[#35](https://github.com/NarYuki/PS4-EDK2/issues/35) |
+
+動作が異なる場合は、型番（CUH-xxxx）、システムソフトウェアのバージョン、最後に表示された画面、42EDK II 1.04 が書き出す `/data/4edk2/uefi-log.txt` を添えて、[動作報告フォーム](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml)からお知らせください。
+
 ## 対応機能
 
 | 項目 | 対応内容 |
 | --- | --- |
 | 通信 | 有線 LAN。Wi-Fi（WPA2・OWE）と Bluetooth のドライバも配布 ZIP にありますが、現状不安定なため非推奨です（有線 LAN を使ってください） |
-| グラフィックス | [ps4gpu](../../windows/ps4gpu/README.md)（配布 ZIP に同梱）で Direct3D 9/11/12、Vulkan、OpenGL、H.264 デコード。入れない場合はファームウェアのフレームバッファで表示 |
+| グラフィックス | [ps4gpu](ps4gpu.md)（配布 ZIP に同梱）で Direct3D 9/11/12、Vulkan、OpenGL、H.264 デコード。入れない場合はファームウェアのフレームバッファで表示 |
 | 周辺機器 | HDMI 映像・音声出力、USB キーボード・マウス・ストレージ |
 | ファームウェア | 仮想 NVMe ディスク、ファン制御、fTPM 2.0、Secure Boot |
-
-初期型 PS4 と PS4 Pro は未検証です。お試しの際は、型番（CUH-xxxx）、システムソフトウェアのバージョン、最後に表示された画面を[動作報告フォーム](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml)からお知らせください。
 
 ## アプリとファームウェアの更新
 

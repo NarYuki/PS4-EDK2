@@ -1,3 +1,5 @@
+[日本語](../../docs/ja/ps4gpu.md)
+
 # PS4 GPU driver
 
 ## Build
