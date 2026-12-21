@@ -13,6 +13,7 @@
 #include <Library/IoLib.h>
 #include <Library/Mn864729Lib.h>
 #include <Library/Ps4IccLib.h>
+#include <Library/Ps4SbLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include "Ps4Display.h"
 
@@ -219,7 +220,7 @@ Ps4BridgeBringUp (
   DumpBridgeAll ("before video enable");
  #endif
 
-  Status = Mn864729EnableVideo (16 /* CEA VIC 16: 1920x1080p60 */, FALSE);
+  Status = Mn864729EnableVideo (16 /* CEA VIC 16: 1920x1080p60 */, Ps4SbGetGpuDeviceId () == PS4_PCI_DID_GPU_CUH12XX);
 
  #ifdef PS4_DISPLAY_DIAG
   DumpGpuDp ();

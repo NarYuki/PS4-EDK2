@@ -77,6 +77,14 @@ VOID  EFIAPI MnBuildAudioInput (OUT MN_CQ *Q);
 VOID  EFIAPI MnBuildAudioEnable (OUT MN_CQ *Q);
 
 /**
+  MN86471A (PS4 Fat CUH-10xx/11xx, GPU 1002:9920) bring-up command queues.
+  Dp[3] is read beforehand from bridge registers 0x76E1..0x76E3.
+**/
+VOID  EFIAPI MnBuildEnableVideo71a (OUT MN_CQ *Q, IN UINT8 Vic, IN CONST UINT8 Dp[3]);
+VOID  EFIAPI MnBuildAudioInput71a (OUT MN_CQ *Q);
+VOID  EFIAPI MnBuildAudioEnable71a (OUT MN_CQ *Q);
+
+/**
   Closes a queue for a sender other than MnCqExec: the ICC request (major
   0x10, minor 0) is Q->Buffer, Q->Used bytes.
 **/

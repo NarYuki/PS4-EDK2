@@ -14,6 +14,12 @@
 #include <Base.h>
 #include <Library/IoLib.h>
 
+#define PS4_PCI_VID_AMD            0x1002U
+#define PS4_PCI_DID_GPU_CUH11XX    0x9920U   // PS4 Fat CUH-10xx/11xx (MN86471A)
+#define PS4_PCI_DID_GPU_CUH12XX    0x9922U   // PS4 Fat CUH-12xx (MN864729, 0x10C5=0x03)
+#define PS4_PCI_DID_GPU_SLIM       0x9923U   // PS4 Slim CUH-2xxx (MN864729)
+#define PS4_PCI_DID_GPU_PRO        0x9924U   // PS4 Pro CUH-7xxx (MN864729)
+
 #define PS4_PCI_VID_SONY           0x104DU
 #define PS4_PCI_DID_AEOLIA_PCIE    0x90A1U
 #define PS4_PCI_DID_AEOLIA_MEM     0x90A3U
@@ -46,6 +52,22 @@ Ps4SbCf8Read32 (
   __asm__ __volatile__ ("outl %0, %1" : : "a" (Addr), "Nd" ((UINT16)0xCF8));
   __asm__ __volatile__ ("inl %1, %0" : "=a" (Val) : "Nd" ((UINT16)0xCFC));
   return Val;
+}
+
+static inline
+UINT16
+Ps4SbGetGpuDeviceId (
+  VOID
+  )
+{
+  UINT32  Id;
+
+  Id = Ps4SbCf8Read32 (0x01, 0, 0x00);
+  if ((Id & 0xFFFFU) != PS4_PCI_VID_AMD) {
+    return 0;
+  }
+
+  return (UINT16)((Id >> 16) & 0xFFFFU);
 }
 
 static inline

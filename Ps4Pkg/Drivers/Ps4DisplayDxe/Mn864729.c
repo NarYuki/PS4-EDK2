@@ -26,6 +26,7 @@
 #include <Uefi.h>
 #include <Library/DebugLib.h>
 #include <Library/Mn864729Lib.h>
+#include <Library/Ps4SbLib.h>
 #include "Ps4Display.h"
 
 
@@ -42,17 +43,34 @@ Mn864729EnableVideo (
   )
 {
   EFI_STATUS  Status;
+  UINT16      GpuDid;
 
-  MnBuildEnableVideo (&mQ, Vic, Cuh12xx);
+  GpuDid = Ps4SbGetGpuDeviceId ();
+  if (GpuDid == PS4_PCI_DID_GPU_CUH11XX) {
+    UINT8  Dp[3];
+
+    Status = MnReadRegs (0x76E1, sizeof (Dp), Dp);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "MN86471A: DP status read (0x76E1) failed: %r\n", Status));
+      return Status;
+    }
+
+    MnBuildEnableVideo71a (&mQ, Vic, Dp);
+    Status = MnCqExec (&mQ);
+    DEBUG ((DEBUG_INFO, "MN86471A: video enable (VIC %d, DP %02x %02x %02x): %r\n", Vic, Dp[0], Dp[1], Dp[2], Status));
+    return Status;
+  }
+
+  MnBuildEnableVideo (&mQ, Vic, Cuh12xx || (GpuDid == PS4_PCI_DID_GPU_CUH12XX));
   Status = MnCqExec (&mQ);
-  DEBUG ((DEBUG_INFO, "MN864729: video enable (VIC %d): %r\n", Vic, Status));
+  DEBUG ((DEBUG_INFO, "MN864729: video enable (VIC %d, cuh12xx %d): %r\n", Vic, Cuh12xx || (GpuDid == PS4_PCI_DID_GPU_CUH12XX), Status));
   return Status;
 }
 
 /**
   The bridge's HDMI audio path: audio input from the DP stream, audio sample and audio InfoFrame packets on the HDMI
   output. Run after Mn864729EnableVideo, as PS4 Linux's ps4_bridge enable does (its "AUDIO preinit" sequences for
-  the MN864729); without it the bridge forwards no audio although the GPU side sends it.
+  the MN864729 / MN86471A); without it the bridge forwards no audio although the GPU side sends it.
 **/
 EFI_STATUS
 Mn864729EnableAudio (
@@ -60,18 +78,31 @@ Mn864729EnableAudio (
   )
 {
   EFI_STATUS  Status;
+  BOOLEAN     Is71a;
+
+  Is71a = (Ps4SbGetGpuDeviceId () == PS4_PCI_DID_GPU_CUH11XX);
 
   // audio input configuration
-  MnBuildAudioInput (&mQ);
+  if (Is71a) {
+    MnBuildAudioInput71a (&mQ);
+  } else {
+    MnBuildAudioInput (&mQ);
+  }
+
   Status = MnCqExec (&mQ);
-  DEBUG ((DEBUG_INFO, "MN864729: audio input: %r\n", Status));
+  DEBUG ((DEBUG_INFO, "%a: audio input: %r\n", Is71a ? "MN86471A" : "MN864729", Status));
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
   // audio InfoFrame (2 channels, sample size and rate from the stream), update, audio packets on
-  MnBuildAudioEnable (&mQ);
+  if (Is71a) {
+    MnBuildAudioEnable71a (&mQ);
+  } else {
+    MnBuildAudioEnable (&mQ);
+  }
+
   Status = MnCqExec (&mQ);
-  DEBUG ((DEBUG_INFO, "MN864729: audio enable: %r\n", Status));
+  DEBUG ((DEBUG_INFO, "%a: audio enable: %r\n", Is71a ? "MN86471A" : "MN864729", Status));
   return Status;
 }
