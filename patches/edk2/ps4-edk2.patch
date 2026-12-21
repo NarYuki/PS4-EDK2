@@ -20,7 +20,7 @@ index 893045b..c496f3b 100644
    // Check for valid device (not absent and not CRS)
    //
 diff --git a/MdeModulePkg/Bus/Pci/XhciDxe/Xhci.c b/MdeModulePkg/Bus/Pci/XhciDxe/Xhci.c
-index c337f15..5673e79 100644
+index c337f15..5ae9d9d 100644
 --- a/MdeModulePkg/Bus/Pci/XhciDxe/Xhci.c
 +++ b/MdeModulePkg/Bus/Pci/XhciDxe/Xhci.c
 @@ -1773,7 +1773,16 @@ XhcDriverBindingSupported (
@@ -41,11 +41,33 @@ index c337f15..5673e79 100644
    }
  
  ON_EXIT:
+diff --git a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
+index 5c0bd05..f17266b 100644
+--- a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
++++ b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
+@@ -2698,6 +2698,17 @@ VariableServiceSetVariable (
+     return EFI_UNSUPPORTED;
+   }
+ 
++  //
++  // PS4: no signature checks after ExitBootServices.  OpenSSL's objects are made at boot time and
++  // their internal pointers are not converted by SetVirtualAddressMap, so an X.509 parse at runtime
++  // reads a physical address and Windows bugchecks (0x1E, C0000005 in VariableRuntimeDxe).  The
++  // firmware enrolls PK, KEK, db and dbx again at every boot, so an OS update of them could not
++  // last anyway: refuse authenticated writes at runtime.
++  //
++  if (AtRuntime () && ((Attributes & EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS) != 0)) {
++    return EFI_WRITE_PROTECTED;
++  }
++
+   if ((Attributes & EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS) == EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS) {
+     //
+     //  If DataSize == AUTHINFO_SIZE and then PayloadSize is 0.
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 0788d85..dcad8f8 100644
+index 0788d85..08e90a0 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -1,403 +1,475 @@
+@@ -1,403 +1,524 @@
 -/** @file
 -  This file include all platform action which can be customized
 -  by IBV/OEM.
@@ -460,6 +482,8 @@ index 0788d85..dcad8f8 100644
 +
 +#include "PlatformBootManager.h"
 +#include <Library/Ps4ConfigLib.h>
++#include <Library/DevicePathLib.h>
++#include <Guid/Ps4InternalDrive.h>
 +#include <Guid/GlobalVariable.h>
 +#include <Library/PrintLib.h>
 +#include <Library/MemoryAllocationLib.h>
@@ -760,6 +784,52 @@ index 0788d85..dcad8f8 100644
 +  description).  Rebuild BootOrder from it: the remembered options first, in
 +  that order, then every other option as before.
 +**/
++/**
++  PS4: nothing on the internal drive boots (it holds Orbis), yet the boot
++  manager makes an option for it and for its partitions.  Drop every option
++  that leads to the drive, except the disk images published under it (a
++  Ctrl() node past the drive), which are what Windows boots from.
++**/
++STATIC
++VOID
++Ps4HideInternalDrive (
++  VOID
++  )
++{
++  STATIC EFI_GUID               Marker = PS4_INTERNAL_DRIVE_GUID;
++  EFI_BOOT_MANAGER_LOAD_OPTION  *Opt;
++  EFI_DEVICE_PATH_PROTOCOL      *Path;
++  EFI_HANDLE                    Handle;
++  UINTN                         Count, I;
++  BOOLEAN                       Image;
++
++  Opt = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
++  if (Opt == NULL) {
++    return;
++  }
++
++  for (I = 0; I < Count; I++) {
++    Path = Opt[I].FilePath;
++    if ((Path == NULL) || EFI_ERROR (gBS->LocateDevicePath (&Marker, &Path, &Handle))) {
++      continue;
++    }
++
++    for (Image = FALSE; !IsDevicePathEnd (Path); Path = NextDevicePathNode (Path)) {
++      if ((DevicePathType (Path) == HARDWARE_DEVICE_PATH) && (DevicePathSubType (Path) == HW_CONTROLLER_DP)) {
++        Image = TRUE;
++        break;
++      }
++    }
++
++    if (!Image) {
++      DEBUG ((DEBUG_INFO, "PS4: Boot%04x \"%s\" is on the internal drive: removed\n", Opt[I].OptionNumber, Opt[I].Description));
++      EfiBootManagerDeleteLoadOptionVariable (Opt[I].OptionNumber, LoadOptionTypeBoot);
++    }
++  }
++
++  EfiBootManagerFreeLoadOptions (Opt, Count);
++}
++
 +STATIC
 +VOID
 +Ps4ApplyBootOrder (
@@ -855,6 +925,7 @@ index 0788d85..dcad8f8 100644
 +
 +  EfiBootManagerConnectAll ();
 +  EfiBootManagerRefreshAllBootOption ();
++  Ps4HideInternalDrive ();
 +  Ps4ApplyBootOrder ();
 +
 +  //
@@ -1253,7 +1324,7 @@ index 3f71e69..d26111a 100644
    DEBUG ((DEBUG_INFO, "Entering Universal Payload...\n"));
    DEBUG ((DEBUG_INFO, "sizeof(UINTN) = 0x%x\n", sizeof (UINTN)));
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
-index 1fbee98..2ef34e3 100644
+index 1fbee98..0102225 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
 +++ b/UefiPayloadPkg/UefiPayloadPkg.dsc
 @@ -1,1357 +1,1421 @@
@@ -4036,7 +4107,7 @@ index 1fbee98..2ef34e3 100644
 +
 +!endif
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.fdf b/UefiPayloadPkg/UefiPayloadPkg.fdf
-index 28afae7..ee2ae8a 100644
+index 28afae7..5523836 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.fdf
 +++ b/UefiPayloadPkg/UefiPayloadPkg.fdf
 @@ -1,526 +1,574 @@
@@ -5140,25 +5211,3 @@ index 28afae7..ee2ae8a 100644
 +    UI        STRING="Enter Setup"
 +    VERSION   STRING="$(INF_VERSION)" Optional BUILD_NUM=$(BUILD_NUMBER)
 +  }
-diff --git a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
-index 5c0bd05..f17266b 100644
---- a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
-+++ b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
-@@ -2698,6 +2698,17 @@ VariableServiceSetVariable (
-     return EFI_UNSUPPORTED;
-   }
- 
-+  //
-+  // PS4: no signature checks after ExitBootServices.  OpenSSL's objects are made at boot time and
-+  // their internal pointers are not converted by SetVirtualAddressMap, so an X.509 parse at runtime
-+  // reads a physical address and Windows bugchecks (0x1E, C0000005 in VariableRuntimeDxe).  The
-+  // firmware enrolls PK, KEK, db and dbx again at every boot, so an OS update of them could not
-+  // last anyway: refuse authenticated writes at runtime.
-+  //
-+  if (AtRuntime () && ((Attributes & EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS) != 0)) {
-+    return EFI_WRITE_PROTECTED;
-+  }
-+
-   if ((Attributes & EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS) == EFI_VARIABLE_AUTHENTICATED_WRITE_ACCESS) {
-     //
-     //  If DataSize == AUTHINFO_SIZE and then PayloadSize is 0.

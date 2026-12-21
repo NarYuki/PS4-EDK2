@@ -43,6 +43,9 @@
 #include <Protocol/BlockIo.h>
 #include <Protocol/BlockIo2.h>
 #include <Protocol/Ps4DiskGuard.h>
+#include <Guid/Ps4InternalDrive.h>
+
+STATIC EFI_GUID  mInternalDriveGuid = PS4_INTERNAL_DRIVE_GUID;
 #include <Protocol/PartitionInfo.h>
 #include <Protocol/PciIo.h>
 
@@ -198,6 +201,7 @@ OnBlockIo (
       mDrive2                 = BlockIo2;
     }
 
+    gBS->InstallProtocolInterface (&Handles[Index], &mInternalDriveGuid, EFI_NATIVE_INTERFACE, NULL);
     DEBUG ((DEBUG_INFO, "PS4SATA: internal drive is write-guarded (only disk image blocks can be written)\n"));
   }
 
