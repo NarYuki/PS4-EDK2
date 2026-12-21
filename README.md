@@ -44,6 +44,19 @@ GPU acceleration is off after installing; turn it on with `ps4gpu\set-stage.cmd 
 
 To open UEFI Setup, select **Boot** in 42EDK II and press **F2**, **Esc** or **â†“** when the logo appears.
 
+## Model status
+
+Based on user reports up to v1.0.4. Most reports were made with v1.0.3 or earlier, before the fixes in v1.0.4.
+
+| Model | UEFI and Setup | Windows | GPU driver (ps4gpu) | Reports |
+| --- | --- | --- | --- | --- |
+| PS4 Slim CUH-2xxx | Works | Works | Works | Tested by us. Some consoles show no picture or no virtual disk; please send the boot log ([#27](https://github.com/NarYuki/PS4-EDK2/issues/27), [#38](https://github.com/NarYuki/PS4-EDK2/issues/38)) |
+| PS4 Fat CUH-12xx | Works (HDMI since v1.0.4) | Works: Windows 10 22H2 with Ethernet and Wi-Fi | Not yet: pending a test ([#33](https://github.com/NarYuki/PS4-EDK2/pull/33)) | [#26](https://github.com/NarYuki/PS4-EDK2/issues/26), [#29](https://github.com/NarYuki/PS4-EDK2/pull/29) |
+| PS4 Fat CUH-10xx/11xx | Works (HDMI and USB since v1.0.4) | Not possible where the CPU reports no AMD-V (seen on a CUH-1108) | Not yet: pending a test ([#33](https://github.com/NarYuki/PS4-EDK2/pull/33)) | [#29](https://github.com/NarYuki/PS4-EDK2/pull/29), [#34](https://github.com/NarYuki/PS4-EDK2/pull/34) |
+| PS4 Pro CUH-7xxx | Reaches UEFI and Windows Setup | Windows Setup stops or loses USB; v1.0.4 has fixes, untested | No driver for the Pro GPU | [#32](https://github.com/NarYuki/PS4-EDK2/issues/32), [#35](https://github.com/NarYuki/PS4-EDK2/issues/35) |
+
+If your console behaves differently, please [submit a hardware report](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml) with the CUH model number, system software version, the last screen you reached and `/data/4edk2/uefi-log.txt` from 42EDK II 1.04.
+
 ## Hardware support
 
 | Component | Support |
@@ -52,8 +65,6 @@ To open UEFI Setup, select **Boot** in 42EDK II and press **F2**, **Esc** or **â
 | Graphics | Direct3D 9/11/12, Vulkan, OpenGL and H.264 decoding with [ps4gpu](windows/ps4gpu/README.md) (in the release ZIPs); the firmware framebuffer without it |
 | Peripherals | HDMI video and audio, USB keyboards, mice and storage |
 | Firmware | Virtual NVMe disks, fan control, fTPM 2.0 and Secure Boot |
-
-The original PS4 and PS4 Pro are untested. If you try either model, please [submit a hardware report](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml) with the CUH model number, system software version and last screen you reached.
 
 ## App and firmware updates
 
