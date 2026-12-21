@@ -12,6 +12,7 @@
   HvDisk.c
   HvDisk.h
   HvNvme.c
+  HvXhc.c
   HvStat.c
   HvFan.c
   HvFan.h

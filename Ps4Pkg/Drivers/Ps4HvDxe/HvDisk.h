@@ -90,6 +90,7 @@ extern UINT32  gHvDiskNmi;
 VOID     HvDiskNmiRearm (VOID);
 #endif
 BOOLEAN  EFIAPI HvNvmeNmi (VOID);                // from the NMI exit: TRUE when the NMI was the disk's
+VOID     HvXhcWatch (VOID);                      // from every exit's tail: xHCI #1's interrupt watchdog (HvXhc.c)
 VOID     HvNvmeWatch (VOID);                     // from every exit's tail: a completion whose NMI got lost
 
 // raw UART output that works on the host side and after ExitBootServices (HvExit.c)

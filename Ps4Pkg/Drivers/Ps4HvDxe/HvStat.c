@@ -639,5 +639,6 @@ HvExitTail (
   }
 
   HvNvmeWatch ();
+  HvXhcWatch ();
   HvUartPump ();
 }

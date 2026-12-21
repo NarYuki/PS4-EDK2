@@ -61,6 +61,7 @@ global ASM_PFX(HvHalt)
 global ASM_PFX(HvGhostMask)
 global ASM_PFX(HvCf8)
 global ASM_PFX(HvGlueMsi)
+global ASM_PFX(HvXhcMsi)
 global ASM_PFX(HvUart)
 global ASM_PFX(HvNoClass)
 global ASM_PFX(HvBar147)
@@ -628,6 +629,28 @@ HvLoop:
     jne     .io_done
 .msi_fn:
     mov     [rel HvMsiCfg], eax
+    cmp     eax, 0x8000A700
+    jne     .msi_glue
+    ; 14.7 (xHCI #1): keep the guest's message (address low, data) for the
+    ; interrupt watchdog (HvXhc.c), with or without a glue to mirror it into
+    mov     dx, 0xCF8
+    or      eax, 0x54
+    out     dx, eax
+    mov     dx, 0xCFC
+    in      eax, dx
+    mov     r8d, eax
+    mov     dx, 0xCF8
+    mov     eax, 0x8000A75C
+    out     dx, eax
+    mov     dx, 0xCFC
+    in      eax, dx
+    shl     rax, 32
+    or      rax, r8
+    mov     [rel ASM_PFX(HvXhcMsi)], rax
+    mov     eax, [rel ASM_PFX(HvCf8)]
+    mov     dx, 0xCF8
+    out     dx, eax
+.msi_glue:
     mov     r15, [rel ASM_PFX(HvGlueMsi)]
     test    r15, r15
     jz      .io_done
@@ -1098,6 +1121,7 @@ ASM_PFX(HvBar14Mask): times 48 dd 0
 ASM_PFX(HvBar14Probe): times 48 dd 0
     align 8
 ASM_PFX(HvGlueMsi):   dq 0
+ASM_PFX(HvXhcMsi):    dq 0                   ; 14.7's MSI as the guest set it: data << 32 | address low
 ASM_PFX(HvUart):      dq 0xD0340000            ; console UART (Ps4SbGetUartBase, patched by Ps4HvDxe)
 ASM_PFX(HvExitCPtr):  dq 0
 ASM_PFX(HvNvmeCfgPtr): dq 0                   ; HvNvmeCfgIo (HvNvme.c), 0: no image disk

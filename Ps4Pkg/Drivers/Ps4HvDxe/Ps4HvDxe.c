@@ -46,7 +46,7 @@
 UINT64 EFIAPI HvExitC (UINT8 *Vmcb, VOID *G);
 extern UINT8  HvApStart[], HvApEnd[], HvApGdtrBase[], HvApPm32Off[], HvApBaseImm[], HvApLm64Off[], HvApLm64Entry[], HvApPm32Entry[], HvApCr3[], HvApTarget[], HvApTable[];
 extern UINT8  HvApMain[];
-extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
+extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvXhcMsi[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
 extern UINT32 mHvArmed;
 extern UINT8  HvTailPtr[], HvPutcPtr[], HvFlushPtr[], HvLeavePtr[], HvIoCorePtr[], HvIoCoreId[], HvIoCoreIdtr[], HvNmiIret[];
 
@@ -80,6 +80,7 @@ STATIC BOOLEAN  mDiskNmi = FALSE;                                          // is
 #ifdef PS4_HV_QEMU
 STATIC UINT32   mQemuAhciCfg, mQemuAhciMsi;                                // test bed: the AHCI's config address, MSI capability
 #else
+extern volatile UINT64  *gHvXhcMsi;                                       // HvXhc.c
 STATIC UINT64   mGlueMsi;                                                  // Aeolia/Belize glue MSI block
 #endif
 STATIC BOOLEAN  mRtc = TRUE;                                               // hv.rtc: MC146818 on 0x70-0x73
@@ -1136,6 +1137,7 @@ HvLaunch (
     mGlueMsi = Bar4 ? Bar4 + 0x1C8400 : 0;
 #endif
     *(UINT64 *)(Blob + (HvGlueMsi - HvBlobStart)) = Bar4 ? Bar4 + 0x1C8400 : 0;
+    gHvXhcMsi = (volatile UINT64 *)(Blob + (HvXhcMsi - HvBlobStart));   // the guest's 14.7 MSI, for HvXhcWatch
     DEBUG ((DEBUG_INFO, "PS4HV: glue MSI block at %lx (14.7 MSI mirrored)\n", Bar4 ? Bar4 + 0x1C8400 : 0));
   }
   Ctx  = (HV_CTX *)(P + 1 * EFI_PAGE_SIZE);
