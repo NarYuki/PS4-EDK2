@@ -51,6 +51,17 @@ jobs:
           path: edk2
           key: ${{ steps.edk2.outputs.cache-primary-key }}
 
+      - name: fTPM EK CA
+        env:
+          TPM_CA_TGZ: ${{ secrets.TPM_CA_TGZ }}
+        run: |
+          # With the secret (base64 tar.gz of Ps4Pkg/TpmCa) every build signs EK certificates with the same CA;
+          # without it build-upl.sh makes a throw-away CA.  Either way the key is deleted at the end of the job.
+          if [ -n "$TPM_CA_TGZ" ]; then
+            umask 077
+            echo "$TPM_CA_TGZ" | base64 -d | tar -xz -C Ps4Pkg/TpmCa
+          fi
+
       - name: UEFI (Universal Payload)
         env:
           VERSION: ${{ inputs.version }}
