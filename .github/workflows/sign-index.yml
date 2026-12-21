@@ -1,5 +1,5 @@
 # Sign 42edk2-app-v1.bin (the 42EDK II update index) for a draft release whose other files are already attached.
-# Manual only, on the runner labelled ps4-sign: the release key (MANAGER_ED25519_PEM) is used inside this job and
+# Manual only, on a GitHub-hosted runner (a fresh VM each run): the release key (MANAGER_ED25519_PEM) is used inside this job and
 # never written anywhere but a file in RUNNER_TEMP that is deleted at the end.
 name: sign-index
 
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   sign:
-    runs-on: [self-hosted, ps4-sign]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Sign the index

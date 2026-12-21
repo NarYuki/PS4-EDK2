@@ -1,0 +1,82 @@
+name: firmware
+
+# Builds ps4-uefi.bin (EDK2 Universal Payload + phase4) and phase4-bzImage on a GitHub-hosted runner:
+# a fresh VM for every run, nothing left behind.  Manual only; the files come out as a workflow artifact.
+# The cache holds only the EDK2 source tree with its BaseTools, saved before any build output or key exists.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version string baked into the firmware (e.g. v1.0.4); empty for dev-<sha>
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  EDK2_TAG: edk2-stable202611
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y build-essential nasm acpica-tools uuid-dev python3 clang lld llvm openssl
+
+      - name: Restore EDK2 source and BaseTools
+        id: edk2
+        uses: actions/cache/restore@v4
+        with:
+          path: edk2
+          key: edk2-${{ env.EDK2_TAG }}-${{ hashFiles('patches/edk2/**') }}
+
+      - name: EDK2 source and BaseTools
+        if: steps.edk2.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 -b "$EDK2_TAG" https://github.com/tianocore/edk2.git edk2
+          cd edk2
+          git submodule update --init --depth 1
+          git apply ../patches/edk2/ps4-edk2.patch
+          make -C BaseTools -j"$(nproc)"
+
+      - name: Save EDK2 source and BaseTools
+        if: steps.edk2.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: edk2
+          key: ${{ steps.edk2.outputs.cache-primary-key }}
+
+      - name: UEFI (Universal Payload)
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          export PS4_VERSION="${VERSION:-dev-${GITHUB_SHA:0:8}}"
+          ./build-upl.sh || { tail -50 upl-build.log; exit 1; }
+
+      - name: phase4
+        run: make -C phase4 clean && make -C phase4 build/upl.h && make -C phase4 -j"$(nproc)" build/payload.bin build/bzImage
+
+      - name: ps4-uefi boot payload
+        run: ./payload/build.sh
+
+      - name: Collect
+        run: |
+          rm -rf out && mkdir out
+          cp payload/linux/payloads/ps4-uefi.bin out/
+          cp phase4/build/bzImage out/phase4-bzImage
+          cd out && sha256sum * | tee SHA256SUMS
+
+      - name: Remove the throw-away TPM CA
+        if: always()
+        run: rm -rf Ps4Pkg/TpmCa/private
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ inputs.version || github.sha }}
+          path: out/
+          retention-days: 7
