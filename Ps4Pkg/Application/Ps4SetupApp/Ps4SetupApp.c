@@ -67,7 +67,7 @@ typedef struct {
   UINT8           Kind;
   UINTN           Id;
   CHAR16          Label[64];
-  CHAR16          Value[96];
+  CHAR16          Value[160];
   CHAR16          Help[160];
   BOOLEAN         On;           // RowToggle
 } ROW;
@@ -1662,13 +1662,81 @@ DrawPopup (
   }
 }
 
+// widths of the row list as last drawn (DrawRows): the value column, and the full text width for a wrapped value
+STATIC INT32  mValueCw   = 0x7FFFFFFF;
+STATIC INT32  mValueFull = 0x7FFFFFFF;
+
+#define WRAP_LINE_H  (3 * G)              // one more line of a wrapped value                24
+
+/**
+  How many characters of S fit in MaxW: up to the last space that fits, or
+  (for text without spaces, like Japanese) the last character that fits.
+**/
+STATIC
+UINTN
+WrapFit (
+  CONST CHAR16  *S,
+  INT32         MaxW
+  )
+{
+  CHAR16  Buf[ARRAY_SIZE (((ROW *)0)->Value)];
+  UINTN   N, Len, Space;
+
+  Len   = StrLen (S);
+  Space = 0;
+  for (N = 1; N <= Len; N++) {
+    CopyMem (Buf, S, N * sizeof (CHAR16));
+    Buf[N] = 0;
+    if (GfxTextWidth (FontBody, Buf) > MaxW) {
+      break;
+    }
+
+    if ((S[N - 1] == L' ') || (N == Len)) {
+      Space = N;
+    }
+  }
+
+  N--;                                    // the longest prefix that fits
+  if (N >= Len) {
+    return Len;
+  }
+
+  return ((Space > 0) && (Space <= N)) ? Space : MAX (N, 1);
+}
+
+/** Lines of an information row's value that does not fit its column: they go under the label, full width. **/
+STATIC
+UINTN
+WrapLines (
+  ROW  *R
+  )
+{
+  CONST CHAR16  *S;
+  UINTN         Lines;
+
+  if ((R->Kind != RowInfo) || (R->Value[0] == 0) || (GfxTextWidth (FontBody, R->Value) <= mValueCw)) {
+    return 0;
+  }
+
+  for (S = R->Value, Lines = 0; *S != 0; Lines++) {
+    S += WrapFit (S, mValueFull);
+    while (*S == L' ') {
+      S++;
+    }
+  }
+
+  return Lines;
+}
+
 STATIC
 INT32
 RowHeight (
   ROW  *R
   )
 {
-  return ROW_H;
+  UINTN  Lines = WrapLines (R);
+
+  return (Lines == 0) ? ROW_H : ROW_H + (INT32)Lines * WRAP_LINE_H;
 }
 
 STATIC
@@ -1704,7 +1772,7 @@ DrawRows (
   INT32  H
   )
 {
-  INT32   Ry, Cy, Used, Cw, Inner, Gap;
+  INT32   Ry, Cy, Used, Cw, Inner, Gap, Rh;
   UINTN   Index, Sel, Top, Bottom;
   ROW     *R;
   BOOLEAN IsSel, NextInfo, PrevInfo;
@@ -1721,7 +1789,7 @@ DrawRows (
   for ( ; ;) {
     Used = 0;
     for (Index = Top; Index <= Sel && Index < mRowCount; Index++) {
-      Used += ROW_H + G;
+      Used += RowHeight (&mRows[Index]) + G;
     }
 
     if ((Used <= H) || (Top >= Sel)) {
@@ -1737,12 +1805,15 @@ DrawRows (
   SetMem (mRowHitY, sizeof (mRowHitY), 0xFF);
   Inner = 3 * G;                          // text inset inside a row
   Cw    = W * 40 / 100;                   // control / value column
+  mValueCw   = Cw;
+  mValueFull = W - 2 * Inner;
 
   Ry     = Y;
   Bottom = Top;
   for (Index = Top; Index < mRowCount; Index++) {
     R = &mRows[Index];
-    if (Ry + ROW_H > Y + H) {
+    Rh = RowHeight (R);
+    if (Ry + Rh > Y + H) {
       break;
     }
 
@@ -1766,14 +1837,14 @@ DrawRows (
     {
       RGB  Fill = IsSel ? C_CARD_HI : C_CARD;
 
-      GfxRound (X, Ry, W, ROW_H, RADIUS, Fill, 255, 0, 0);
+      GfxRound (X, Ry, W, Rh, RADIUS, Fill, 255, 0, 0);
       if (PrevInfo) {
         GfxFill (X, Ry, W, RADIUS, Fill);
         GfxFill (X + Inner, Ry, W - 2 * Inner, 1, 0x1F1F1F);
       }
 
       if (NextInfo) {
-        GfxFill (X, Ry + ROW_H - RADIUS, W, RADIUS, Fill);
+        GfxFill (X, Ry + Rh - RADIUS, W, RADIUS, Fill);
       }
 
       if (IsSel) {
@@ -1821,8 +1892,24 @@ DrawRows (
         break;
 
       default:
-        if (GfxTextWidth (FontBody, R->Value) > Cw) {
-          TextClipC (X + W - Inner - Cw, Cy, FontBody, C_TEXT2, R->Value, Cw);
+        if (Rh > ROW_H) {
+          // too long for the value column: the whole value under the label, wrapped
+          CONST CHAR16  *S = R->Value;
+          CHAR16        Line[ARRAY_SIZE (R->Value)];
+          INT32         Ly  = Cy + WRAP_LINE_H;
+          UINTN         N;
+
+          while (*S != 0) {
+            N = WrapFit (S, mValueFull);
+            CopyMem (Line, S, N * sizeof (CHAR16));
+            Line[N] = 0;
+            TextClipC (X + Inner, Ly, FontBody, C_TEXT2, Line, mValueFull);
+            Ly += WRAP_LINE_H;
+            S  += N;
+            while (*S == L' ') {
+              S++;
+            }
+          }
         } else {
           TextR (X + W - Inner, Cy, FontBody, C_TEXT2, R->Value);
         }
@@ -1831,7 +1918,7 @@ DrawRows (
     }
 
     Gap = NextInfo ? 0 : G;
-    Ry += ROW_H + Gap;
+    Ry += Rh + Gap;
   }
 
   if ((Top > 0) || (Bottom + 1 < mRowCount)) {

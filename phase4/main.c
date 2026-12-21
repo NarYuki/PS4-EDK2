@@ -1156,8 +1156,17 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 			econ_ready = 1;
 		porting_info(e820, n, vram_mb);
 		if (info_screen) {
-			con->Enabled = 0;   /* the rest of the log stays off the screen */
-			econ_ready = 0;
+			/* the boot log runs on under the porting info, which stays: new
+			 * lines wrap back to the row after it (EarlyCon.c never redraws) */
+			uint32_t first = con->Row + (con->Col ? 1 : 0);
+			if (first + 4 <= con->Rows) {
+				if (con->Col)
+					Ps4EconWrite(con, "\n", 1);
+				con->FirstLogRow = first;
+			} else {
+				con->Enabled = 0;   /* no room left under it */
+				econ_ready = 0;
+			}
 		}
 		/* long enough to read / photograph: the TV only shows a picture a
 		 * second or two after HDMI starts */
