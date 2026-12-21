@@ -62,6 +62,7 @@ global ASM_PFX(HvGhostMask)
 global ASM_PFX(HvCf8)
 global ASM_PFX(HvGlueMsi)
 global ASM_PFX(HvXhcMsi)
+global ASM_PFX(HvXhcMsiOff)
 global ASM_PFX(HvUart)
 global ASM_PFX(HvNoClass)
 global ASM_PFX(HvBar147)
@@ -613,6 +614,23 @@ HvLoop:
     ; a write to the MSI capability (0x50-0x5F) of 00:14.1 (GbE), 14.3 (SD host) or 00:14.7
     ; (xHCI #1): mirror it into the Aeolia glue, which is what actually
     ; routes the function's interrupts.  HvMsiCfg = 0x8000A000 | fn << 8.
+    ; 14.7's capability is not at 0x50 on every southbridge (0xE0 on Baikal):
+    ; it is wherever HvXhcMsiOff says, its address 4 bytes in.
+    mov     eax, r13d
+    and     eax, 0x80FFFFFC
+    mov     edx, eax
+    and     edx, 0xFFFFFF00
+    cmp     edx, 0x8000A700
+    jne     .msi_other
+    and     eax, 0xFC
+    movzx   edx, byte [rel ASM_PFX(HvXhcMsiOff)]
+    sub     edx, 4                          ; the capability's first register
+    sub     eax, edx
+    cmp     eax, 0x0C
+    ja      .io_done
+    mov     eax, 0x8000A700
+    jmp     .msi_fn
+.msi_other:
     mov     eax, r13d
     and     eax, 0x80FFFFFC
     mov     edx, eax
@@ -633,14 +651,17 @@ HvLoop:
     jne     .msi_glue
     ; 14.7 (xHCI #1): keep the guest's message (address low, data) for the
     ; interrupt watchdog (HvXhc.c), with or without a glue to mirror it into
+    ; (where the MSI capability's address and data sit: HvXhcMsiOff, found by Ps4HvDxe.c)
     mov     dx, 0xCF8
-    or      eax, 0x54
+    movzx   r8d, byte [rel ASM_PFX(HvXhcMsiOff)]
+    or      eax, r8d
     out     dx, eax
     mov     dx, 0xCFC
     in      eax, dx
     mov     r8d, eax
     mov     dx, 0xCF8
-    mov     eax, 0x8000A75C
+    movzx   eax, byte [rel ASM_PFX(HvXhcMsiOff) + 1]
+    or      eax, 0x8000A700
     out     dx, eax
     mov     dx, 0xCFC
     in      eax, dx
@@ -1122,6 +1143,7 @@ ASM_PFX(HvBar14Probe): times 48 dd 0
     align 8
 ASM_PFX(HvGlueMsi):   dq 0
 ASM_PFX(HvXhcMsi):    dq 0                   ; 14.7's MSI as the guest set it: data << 32 | address low
+ASM_PFX(HvXhcMsiOff): db 0x54, 0x5C            ; 14.7's MSI address low and data in config space (Belize; patched)
 ASM_PFX(HvUart):      dq 0xD0340000            ; console UART (Ps4SbGetUartBase, patched by Ps4HvDxe)
 ASM_PFX(HvExitCPtr):  dq 0
 ASM_PFX(HvNvmeCfgPtr): dq 0                   ; HvNvmeCfgIo (HvNvme.c), 0: no image disk
