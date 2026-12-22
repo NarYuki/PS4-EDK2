@@ -143,10 +143,9 @@ static void RunBlocking (Str busy, Str okTitle, bool (*fn) ())
 enum Check { Automatic, Firmware, Application };
 static Check checkMode = Automatic;
 static core::Release release;
+static ScrollView *MakeView (Stack *s);
 static bool checking, downloading, appDownload, pendingApp, pendingFirmware, restartNeeded;
-static bool nativeOpen, nativeQuestion, progressOpen, resultPending;
-static core::UpdateResult completed;
-static std::string completedError;
+static bool checkSoon;                // from a widget's own callback: check on the next frame
 static float promptDelay;
 static int lastPercent = -5;
 
@@ -181,31 +180,10 @@ static void DoBoot ()
 }
 static void DoUsb () { if (!BusyUpdating()) RunBlocking(S_COPYING, S_DONE, core::UpdateFromUsb); }
 
-static void AppMessage(const std::string &msg)
-{
-  nativeQuestion = false;
-  nativeOpen = P->message(msg, false);
-  if (!nativeOpen) gRoot->Info(2, "42EDK II", msg);
-}
-
-static void AskCancel()
-{
-  if (core::UpdatePercent() >= 102 || core::UpdatePercent() < 0) return;
-  Dialog *d = new Dialog(T(S_CANCEL_UPDATE), gRoot->badge);
-  d->AddButton(T(S_CANCEL), false, [d]() { gRoot->Close(d); core::CancelUpdate(); });
-  d->onBack = [d]() { gRoot->Close(d); };
-  d->AddButton(T(S_CONTINUE), true, d->onBack);
-  gRoot->Push(d);
-}
-
 static void BeginCheck(Check mode)
 {
-  if (downloading) {
-    if ((mode == Application) == appDownload) AskCancel();
-    else BusyUpdating();
-    return;
-  }
-  if (mode == Application && restartNeeded) { AppMessage(T(S_REOPEN)); return; }
+  if (downloading) return;
+  if (mode == Application && restartNeeded) { gRoot->Info(0, "42EDK II", T(S_REOPEN)); return; }
   // A second press during the startup check must not suppress the other offer.
   if (checking) { BusyUpdating(); return; }
   checking = core::StartCheck(gBeta);
@@ -216,107 +194,221 @@ static void BeginCheck(Check mode)
 
 static void DoNet() { BeginCheck(Firmware); }
 
-static void StartDownload(bool app)
-{
-  if (!core::StartUpdate(release, app)) {
-    gRoot->Info(3, app ? "42EDK II" : T(S_FIRMWARE), T(S_UPDATE_ERR));
-    return;
+// One paragraph of the changelog, focusable so that the page scrolls through it.
+class NoteRow : public Widget {
+public:
+  NoteRow (const std::string &t, int n) : text(t) { focusable = true; id = "note." + std::to_string(n); }
+  float Measure (float w) override { Wrap(text, BODY, w - 56, lines); return 32 + lines.size() * LineH(BODY); }
+  void Draw (Canvas &c) override
+  {
+    float a = focusA.v;
+    c.FillRound(sr.x, sr.y, sr.w, sr.h, 8, Mix(th.card, th.cardHover, a));
+    c.StrokeRound(sr.x, sr.y, sr.w, sr.h, 8, 1, th.stroke);
+    FocusVisual(c, sr, 8, a);
+    float y = sr.y + 16;
+    for (auto &l : lines) { Text(c, sr.x + 28, y, l, BODY, th.text); y += LineH(BODY); }
   }
-  appDownload = app;
-  downloading = true;
-  lastPercent = -5;
-  progressOpen = app && P->openProgress(F("42EDK II %s  ·  %s", release.version.c_str(), T(S_DOWNLOADING)));
-  Rebuild();
-}
+  std::string text;
+  std::vector<std::string> lines;
+};
 
-static std::string AppQuestion()
-{
-  return F(T(S_APP_ASK), P->version.c_str(), release.version.c_str(),
-           release.name.c_str());
-}
+// The update screen: fills the display.  Left: what is offered, progress, the buttons.  Right: the changelog.
+class UpdateView : public Overlay {
+public:
+  enum Phase { Ask, Working, Finished };
+  explicit UpdateView (bool app) : app(app)
+  {
+    main = new Button(T(S_UPDATE), true);
+    main->id = "update.main";
+    main->onClick = [this]() { Main(); };
+    later = new Button(T(S_LATER), false);
+    later->id = "update.later";
+    later->onClick = [this]() { Back(); };
+    Stack *s = new Stack(false, 10);
+    s->padTop = 6;
+    s->padBottom = 24;
+    int n = 0;
+    const std::string &t = release.changelog;
+    for (size_t at = 0; at < t.size();) {
+      size_t end = std::min(t.find('\n', at), t.size());
+      std::string line = t.substr(at, end - at);
+      at = end + 1;
+      if (line.empty()) continue;
+      if (line.compare(0, 2, "# ") == 0) {
+        Label *l = new Label(line.substr(2), SUBTITLE, 0, false);
+        l->topPad = s->kids.empty() ? 0 : 28;
+        s->Add(l);
+      } else if (line.compare(0, 3, "## ") == 0) {
+        Label *l = new Label(line.substr(3), STRONG, 1, false);
+        l->topPad = 8;
+        s->Add(l);
+      } else {
+        s->Add(new NoteRow(line.compare(0, 2, "- ") == 0 ? line.substr(2) : line, n++));
+      }
+    }
+    if (!n) s->Add(new Label(T(S_NOTES_NONE), BODY, 1));
+    notes = MakeView(s);
+    Add(main); Add(later); Add(notes);
+  }
 
-static void AskInApp(bool app)
+  ScrollView *Scroller () override { return notes; }
+
+  void Layout (float sw, float sh) override
+  {
+    const float m = 96, top = 72;
+    left = { m, top, 640, sh - 2 * top };
+    const float rx = left.x + left.w + 72;
+    notes->Arrange(rx, top + LineH(TITLE) + 24, sw - m - rx, sh - 2 * top - LineH(TITLE) - 24);
+    notes->Place(0, 0);
+    const bool two = later->visible;
+    const float bw = two ? (left.w - 16) / 2 : left.w, by = left.y + left.h - 72;
+    main->Arrange(left.x, by, bw, 72);
+    main->Place(0, 0);
+    later->Arrange(left.x + bw + 16, by, bw, 72);
+    later->Place(0, 0);
+  }
+
+  void Draw (Canvas &c) override
+  {
+    const float keep = c.alpha;
+    c.alpha = keep * openA.v;
+    c.FillRect(0, 0, (float)c.w, (float)c.h, WithA(th.base, 1));
+    const float x = left.x;
+    float y = left.y;
+    Text(c, x, y, T(S_AVAILABLE), STRONG, th.accent);
+    y += LineH(STRONG) + 12;
+    Text(c, x, y, app ? "42EDK II" : T(S_FIRMWARE), DISPLAY, th.text, left.w);
+    y += LineH(DISPLAY) + 20;
+    std::string from = app ? "v" + P->version : release.currentFirmware;
+    std::string to = app ? "v" + release.version : release.tag;
+    Text(c, x, y, from.empty() ? to : from + "  →  " + to, SUBTITLE, th.text, left.w);
+    y += LineH(SUBTITLE) + 8;
+    Text(c, x, y, F("%s  ·  %.1f MiB", release.name.c_str(), (app ? release.package : release.firmware).size / 1048576.0),
+         BODY, th.text2, left.w);
+    y += LineH(BODY) + 32;
+
+    std::string text = msg;
+    if (phase == Ask) text = T(app ? S_APP_HOW : S_FW_HOW);
+    if (phase == Working) {
+      const int pct = core::UpdatePercent();
+      text = pct < 0 ? T(S_CANCEL_PENDING) : pct == 101 ? T(S_VERIFY) : pct > 101 ? T(S_INSTALLING)
+                     : F("%s  %d%%", T(S_DOWNLOADING), pct);
+      ProgressBar(c, x, y, left.w, pct < 0 ? 0 : std::min(pct, 100) / 100.0f, false, Now());
+      y += 32;
+    }
+    const float in = phase == Finished ? 56 : 0;
+    if (phase == Finished) InfoIcon(c, sev, x + 20, y + LineH(BODY) / 2, 36);
+    std::vector<std::string> lines;
+    Wrap(text, BODY, left.w - in, lines);
+    for (auto &l : lines) { Text(c, x + in, y, l, BODY, phase == Finished ? th.text : th.text2); y += LineH(BODY); }
+
+    c.FillRect(left.x + left.w + 35, left.y, 1.5f, left.h, th.divider);
+    Text(c, notes->sr.x, left.y, T(S_NOTES), TITLE, th.text);
+    Widget::Draw(c);
+    c.alpha = keep;
+  }
+
+  void Back () override
+  {
+    if (phase == Working) return;          // the button cancels: a stray press must not
+    promptDelay = 0.6f;
+    gRoot->Close(this);
+  }
+
+  void Finish (int severity, const std::string &text)
+  {
+    phase = Finished;
+    sev = severity;
+    msg = text;
+    main->text = T(S_CLOSE);
+    main->enabled = true;
+    gRoot->Focus(main);
+    gRoot->Invalidate();
+  }
+
+  // installing cannot be cancelled any more
+  void Progress () { main->enabled = core::UpdatePercent() >= 0 && core::UpdatePercent() < 102; gRoot->Invalidate(); }
+
+private:
+  void Main ()
+  {
+    if (phase == Finished) { Back(); return; }
+    if (phase == Working) { core::CancelUpdate(); Progress(); return; }
+    if (!core::StartUpdate(release, app)) { later->visible = false; Finish(3, T(S_UPDATE_ERR)); return; }
+    appDownload = app;
+    downloading = true;
+    lastPercent = -5;
+    phase = Working;
+    main->text = T(S_CANCEL);
+    later->visible = false;
+    gRoot->Focus(main);
+  }
+
+  const bool  app;
+  Phase       phase = Ask;
+  int         sev = 1;
+  std::string msg;
+  Rect        left;
+  Button     *main, *later;
+  ScrollView *notes;
+};
+
+static UpdateView *updateView;              // valid while a download it started runs
+
+static void Offer(bool app)
 {
-  std::string version = release.currentFirmware.empty() ? release.tag : release.currentFirmware + " → " + release.tag;
-  Dialog *d = new Dialog(app ? "42EDK II" : T(S_FW_ASK), app ? AppQuestion() :
-                         F(T(S_FW_BODY), version.c_str(), release.firmware.size / 1048576.0));
-  d->AddButton(T(S_UPDATE), false, [d, app]() { gRoot->Close(d); StartDownload(app); });
-  d->onBack = [d]() { gRoot->Close(d); promptDelay = 0.6f; };
-  d->AddButton(T(S_LATER), true, d->onBack);
-  gRoot->Push(d);
+  updateView = new UpdateView(app);
+  gRoot->Push(updateView);
 }
 
 static void UpdatePrompts(float dt)
 {
-  if (downloading && lastPercent != core::UpdatePercent()) {
-    lastPercent = core::UpdatePercent();
-    Badge();
-  }
-  if (gRoot->HasOverlay() || nativeOpen) return;
+  if (checkSoon) { checkSoon = false; BeginCheck(Application); }
   if (downloading) {
-    if (!resultPending) {
-      resultPending = core::PollUpdate(completed, completedError);
-      if (progressOpen && resultPending && completed == core::UpdateResult::Saved) {
-        progressOpen = P->pollProgress(100, T(S_DONE)) == 1;
-        return;
-      }
+    if (lastPercent != core::UpdatePercent()) {
+      lastPercent = core::UpdatePercent();
+      updateView->Progress();
+      Badge();
     }
-    if (progressOpen) {
-      int pct = core::UpdatePercent();
-      int value = resultPending ? -1 : pct < 0 ? 0 : pct == 102 ? 99 : pct == 101 ? 97 : pct * 95 / 100;
-      const char *stage = pct == 101 ? T(S_VERIFY) : pct == 102 ? T(S_INSTALLING) : nullptr;
-      int state = P->pollProgress(value, stage);
-      if (state == 1) return;
-      progressOpen = false;
-      if (state == 0 && !resultPending) core::CancelUpdate();
-    }
-    if (!resultPending) return;
-    resultPending = false;
-    auto result = completed;
-    const auto &error = completedError;
+    core::UpdateResult result;
+    std::string error;
+    if (!core::PollUpdate(result, error)) return;
     downloading = false;
-    bool failed = result == core::UpdateResult::Failed;
-    bool installed = result == core::UpdateResult::Installed || result == core::UpdateResult::Saved;
-    if (appDownload && installed) {
+    const bool failed = result == core::UpdateResult::Failed;
+    if (result == core::UpdateResult::Saved) {
       restartNeeded = true;
       pendingFirmware = false; // recheck the active firmware after the installation
     }
-    std::string msg = T(failed ? S_UPDATE_ERR : !installed ? S_CANCELLED :
+    std::string msg = T(failed ? S_UPDATE_ERR : result == core::UpdateResult::Cancelled ? S_CANCELLED :
                         appDownload ? S_REOPEN : S_DONE);
     if (failed && !error.empty()) msg += "\n" + error;
-    const char *name = appDownload ? "42EDK II" : T(S_FIRMWARE);
-    core::LogMsg(failed, "%s %s: %s", name, release.tag.c_str(), msg.c_str());
+    core::LogMsg(failed, "%s %s: %s", appDownload ? "42EDK II" : T(S_FIRMWARE), release.tag.c_str(), msg.c_str());
     gFreeAge = 99;
     Rebuild();
-    if (appDownload) AppMessage(msg);
-    else gRoot->Info(failed ? 3 : 1, name, msg);
-    promptDelay = 3;
+    updateView->Finish(failed ? 3 : result == core::UpdateResult::Cancelled ? 0 : 1, msg);
     return;
   }
+  if (gRoot->HasOverlay()) return;
   bool ok;
   if (checking && core::PollCheck(release, ok)) {
     checking = false;
+    gRoot->note = release.betaVersion.empty() ? "" : F(T(S_BETA_AVAILABLE), release.betaVersion.c_str());
     Rebuild();
     pendingFirmware = ok && checkMode != Application && release.offerFirmware;
     pendingApp = ok && checkMode != Firmware && !restartNeeded &&
                  core::VersionCode(release.version) > core::VersionCode(P->version);
     if (!ok) core::LogMsg(true, "Could not fetch or validate the release index");
-    if (!pendingFirmware && !pendingApp && checkMode != Automatic) {
-      const char *msg = T(ok ? S_CURRENT : S_CHECK_ERR);
-      if (checkMode == Application) AppMessage(msg);
-      else gRoot->Info(ok ? 1 : 3, T(S_FIRMWARE), msg);
-    }
+    if (!pendingFirmware && !pendingApp && checkMode != Automatic)
+      gRoot->Info(ok ? 1 : 3, checkMode == Application ? "42EDK II" : T(S_FIRMWARE), T(ok ? S_CURRENT : S_CHECK_ERR));
   }
-  if (checking || nativeOpen) return;
+  if (checking) return;
   if (promptDelay > 0) { promptDelay -= dt; return; }
   if (pendingApp) {
     pendingApp = false;
-    nativeQuestion = true;
-    nativeOpen = P->message(AppQuestion(), true);
-    if (!nativeOpen) AskInApp(true);
+    Offer(true);
   } else if (pendingFirmware) {
     pendingFirmware = false;
-    AskInApp(false);
+    Offer(false);
   }
 }
 
@@ -639,6 +731,7 @@ static ScrollView *BuildSettings ()
   Card *b = new Card(I_CLOUD, T(S_BETA), T(S_BETA_DESC), new Toggle(gBeta, [](bool on) {
     gBeta = on;
     SaveUi();
+    if (on) checkSoon = true;
   }));
   b->id = "set.beta";
   Card *p = new Card(I_FOLDER, T(S_PATHS), T(S_PATHS_DESC));
@@ -711,17 +804,6 @@ void Init (Platform *p)
 
 bool Frame (const Input &in, float dt)
 {
-  if (nativeOpen) {
-    int reply = P->pollMessage();
-    if (reply == -1) return gRoot->Update(Input{}, dt);
-    nativeOpen = false;
-    if (nativeQuestion) {
-      if (reply == 1) StartDownload(true);
-      else if (reply < 0) AskInApp(true);
-      else promptDelay = 0.6f;
-    }
-    return true; // consume the button used to close the system UI
-  }
   static size_t logSeen;
   bool redraw = false;
   gFreeAge += dt;
@@ -749,7 +831,7 @@ bool Frame (const Input &in, float dt)
     logSeen = core::Log().size();
     gRoot->ReplacePage(PG_LOG, BuildLog());
   }
-  bool changed = gRoot->Update(progressOpen ? Input{} : in, dt);
+  bool changed = gRoot->Update(in, dt);
   UpdatePrompts(dt);
   return changed || redraw;
 }

@@ -163,15 +163,17 @@ jobs:
         run: |
           mkdir -p 4edk2/assets
           cp fw/ps4-uefi.bin 4edk2/assets/ps4-uefi.bin
-          # vX.Y.Z is APP_VER X.YZ (v1.0.4 -> 1.04); other builds 0.99
-          if [[ "$VERSION" =~ ^v([0-9]{1,2})\.([0-9])\.([0-9])$ ]]; then
-            ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
+          # vX.Y.Z is APP_VER X.YZ (v1.0.4 -> 1.04), a beta adds b, b2... (v1.0.6b2 -> 1.06 b2); other builds 0.99
+          beta=
+          if [[ "$VERSION" =~ ^v([0-9]{1,2})\.([0-9])\.([0-9])(b[0-9]*)?$ ]]; then
+            ver="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}${BASH_REMATCH[3]}"; beta="${BASH_REMATCH[4]}"
           else
             ver=0.99
           fi
-          make -C 4edk2 TOOLCHAIN="$OO_TOOLCHAIN" VERSION="$ver"
+          make -C 4edk2 TOOLCHAIN="$OO_TOOLCHAIN" VERSION="$ver" BETA="$beta"
           rm -rf out && mkdir out
           cp 4edk2/*.pkg out/
+          cp 4edk2/assets/changelog.txt out/42edk2-changelog.txt
           echo "$ver" > out/APP_VER
           cd out && sha256sum * | tee SHA256SUMS
 

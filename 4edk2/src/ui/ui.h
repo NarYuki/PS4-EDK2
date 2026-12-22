@@ -267,6 +267,7 @@ class Overlay : public Widget {
 public:
   virtual void Back () = 0;
   virtual void Layout (float sw, float sh) = 0;
+  virtual class ScrollView *Scroller () { return nullptr; }   // the part that scrolls, if any
   Anim         openA;
   Widget      *restore = nullptr;    // focus when closed
 };
@@ -330,6 +331,7 @@ public:
 
   std::string           title, badge;
   std::vector<std::string> status;   // right side of the header
+  std::string note;                  // small line under it
   std::string           footerLeft;
   std::string           hintBack, hintSection, hintClose;
   std::function<void ()> onBackAtHome;

@@ -12,14 +12,12 @@ extern Lang gLang;
   X(S_CHECKING, "Checking for updates…", "更新を確認中…") \
   X(S_CHECK_ERR, "Could not check for updates.", "更新を確認できませんでした。") \
   X(S_CURRENT, "Already up to date.", "最新版です。") \
+  X(S_AVAILABLE, "Update available", "アップデートがあります") \
+  X(S_APP_HOW, "The package is saved to /data/pkg. Install it afterwards with GoldHEN's Package Installer.", "パッケージを /data/pkg に保存します。そのあと GoldHEN の Package Installer でインストールしてください。") \
+  X(S_FW_HOW, "The installed firmware is kept as a backup.", "既存のファームウェアはバックアップします。") \
   X(S_LATER, "Later", "あとで") \
-  X(S_FW_ASK, "Update firmware?", "ファームウェアを更新しますか？") \
-  X(S_FW_BODY, "%s  ·  %.1f MiB. The installed firmware will be backed up.", "%s  ·  %.1f MiB。既存のファームウェアはバックアップします。") \
-  X(S_APP_ASK, "Update 42EDK II?\nVersion  %s → %s\nRelease  %s", "42EDK II を更新しますか？\nバージョン　%s → %s\nリリース名　%s") \
   X(S_VERIFY, "Verifying…", "検証中…") \
   X(S_INSTALLING, "Installing…", "インストール中…") \
-  X(S_CANCEL_UPDATE, "Cancel this download?", "ダウンロードをキャンセルしますか？") \
-  X(S_CONTINUE, "Continue", "続ける") \
   X(S_CANCEL_PENDING, "Cancelling…", "キャンセル中…") \
   X(S_REOPEN, "Package saved to /data/pkg.\nClose 42EDK II, then install it with GoldHEN's Package Installer.", "パッケージを /data/pkg に保存しました。\n42EDK II を終了し、GoldHEN の Package Installer でインストールしてください。") \
   X(S_UPDATE_ERR, "Update failed. See Activity for details.", "更新できませんでした。アクティビティを確認してください。") \
@@ -103,8 +101,11 @@ extern Lang gLang;
   X(S_CONFIRM,         "Confirm button",                       "決定ボタン") \
   X(S_CROSS,           "× Cross",                              "× ボタン") \
   X(S_CIRCLE,          "○ Circle",                             "○ ボタン") \
-  X(S_BETA,            "Beta updates",                         "ベータ版を受け取る") \
-  X(S_BETA_DESC,       "Also offer prereleases. They are less tested.", "正式リリース前の版も更新の対象にします。動作確認は十分ではありません。") \
+  X(S_BETA,            "Beta updates",                         "ベータ版の更新") \
+  X(S_BETA_AVAILABLE,  "Beta available: v%s",                  "ベータ版 v%s があります") \
+  X(S_NOTES,           "Changelog",                            "変更履歴") \
+  X(S_NOTES_NONE,      "No changelog available.",              "変更履歴を確認できませんでした。") \
+  X(S_BETA_DESC,       "Also offer prereleases. They are less tested.", "検証中のベータ版も更新に表示します。") \
   X(S_ABOUT,           "About",                                "情報") \
   X(S_VERSION,         "Version",                              "バージョン") \
   X(S_PATHS,           "Folders",                              "フォルダー") \

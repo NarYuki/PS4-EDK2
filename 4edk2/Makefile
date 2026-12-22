@@ -1,6 +1,8 @@
 # 4EDK2 - PS4 UEFI manager.  make -> IV0000-UEFI00004_00-4EDK2MANAGER0000.pkg
 TITLE       := 42EDK II
 VERSION     := 1.00
+# beta suffix shown in the app: empty, b, b2, ... (APP_VER only takes NN.NN)
+BETA        :=
 TITLE_ID    := UEFI00004
 CONTENT_ID  := IV0000-UEFI00004_00-4EDK2MANAGER0000
 
@@ -8,7 +10,7 @@ TOOLCHAIN   ?= $(abspath ../tools/oo/OpenOrbis/PS4Toolchain)
 BIN         := $(TOOLCHAIN)/bin/linux
 COMMONDIR   := $(TOOLCHAIN)/samples/_common
 INTDIR      := build
-LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceKeyboard -lSceMouse -lSceAppContent -lSceSystemService -lSceCommonDialog -lSceMsgDialog
+LIBS        := -lc -lkernel -lc++ -lSceVideoOut -lScePad -lSceUserService -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceKeyboard -lSceMouse -lSceAppContent -lSceSystemService
 ASSETS      := assets/ps4-uefi.bin assets/fonts/NotoSansJP-Regular.otf assets/fonts/NotoSansJP-Medium.otf assets/fonts/LICENSE-OFL.txt assets/fonts/FluentIcons.ttf assets/fonts/LICENSE-FluentIcons.txt
 LIBMODULES  := $(wildcard sce_module/*)
 # PkgTool.Core (.NET) needs OpenSSL 1.1 and no ICU
@@ -16,7 +18,7 @@ export LD_LIBRARY_PATH := $(abspath ../tools/oo/ssl11)
 export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT := 1
 export OO_PS4_TOOLCHAIN := $(TOOLCHAIN)
 
-CFLAGS      := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -DAPP_VERSION='"$(VERSION)"' -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
+CFLAGS      := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables -O2 -c -DAPP_VERSION='"$(VERSION)$(BETA)"' -isysroot $(TOOLCHAIN) -isystem $(TOOLCHAIN)/include
 ifeq ($(REPEAT_UPDATE),1)
 TEST_TAG    ?= update-test-1
 CFLAGS      += -DREPEAT_UPDATE=1 -DTEST_TAG='"$(TEST_TAG)"'
@@ -26,7 +28,7 @@ LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L
 OBJS        := $(INTDIR)/manager.o $(addprefix $(INTDIR)/ed-,fe.o ge.o sc.o sha512.o verify.o) $(INTDIR)/app.o $(INTDIR)/core_common.o $(INTDIR)/core_orbis.o $(INTDIR)/update.o $(INTDIR)/sha256.o $(INTDIR)/ui.o $(INTDIR)/gfx.o
 HEADERS     := $(wildcard src/*/*.h)
 
-all: $(CONTENT_ID).pkg
+all: $(CONTENT_ID).pkg assets/changelog.txt
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BIN)/PkgTool.Core pkg_build $< .
@@ -81,8 +83,11 @@ $(INTDIR)/%.o: src/ui/%.cpp $(HEADERS)
 assets/fonts/%.otf:
 	tools/mkfont.sh
 
+assets/changelog.txt: $(wildcard ../docs/release-notes/*.md) tools/mkchangelog.py
+	python3 tools/mkchangelog.py ../docs/release-notes $@
+
 preview:
 	$(MAKE) -C host run
 
 clean:
-	rm -rf $(INTDIR) host/build *.pkg pkg.gp4 sce_sys/param.sfo eboot.bin
+	rm -rf $(INTDIR) host/build *.pkg pkg.gp4 sce_sys/param.sfo eboot.bin assets/changelog.txt

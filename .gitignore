@@ -40,3 +40,4 @@ out64/
 
 # dashboard build output
 /windows/dashboard/target/
+4edk2/assets/changelog.txt

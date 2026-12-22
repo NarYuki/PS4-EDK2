@@ -6,8 +6,24 @@ extern "C" {
 }
 
 namespace core {
-int VersionCode(const std::string &s)
+// "b" or "b<n>", n = 1..98 without a leading zero ("b" is the first beta): n, else -1
+static int BetaNumber(const std::string &s)
 {
+  if (s.empty() || s.size() > 3 || s[0] != 'b') return -1;
+  if (s.size() == 1) return 1;
+  int n = 0;
+  for (size_t i = 1; i < s.size(); ++i) {
+    if (s[i] < '0' || s[i] > '9' || (i == 1 && s[i] == '0')) return -1;
+    n = 10*n + s[i]-'0';
+  }
+  return n < 99 ? n : -1;
+}
+
+// 1.05b < 1.05b2 < 1.05 < 1.06b
+int VersionCode(const std::string &version)
+{
+  const size_t suffix = version.find('b');
+  const std::string s = version.substr(0, suffix);
   if ((s.size() != 4 && s.size() != 5) || s[0] == '0' || s[s.size()-3] != '.') return -1;
   int n = 0;
   for (size_t i = 0; i < s.size(); ++i) {
@@ -15,8 +31,11 @@ int VersionCode(const std::string &s)
     if (s[i] < '0' || s[i] > '9') return -1;
     n = 10*n + s[i]-'0';
   }
-  return n;
+  const int beta = suffix == std::string::npos ? 99 : BetaNumber(version.substr(suffix));
+  return beta < 0 ? -1 : 100*n + beta;
 }
+
+std::string BaseVersion(const std::string &version) { return version.substr(0, version.find('b')); }
 
 static bool ParseAsset(const std::string &size, const std::string &hash, Asset &a)
 {
@@ -55,6 +74,10 @@ bool ParseRelease(const std::string &text, Release &out)
     if (fields[0] != "42EDK2-1" || pos != text.size()) return false;
     r.name = r.tag;
   }
+  // The index carries the package's plain APP_VER; a beta is told by its tag (v1.0.6b, v1.0.6b2).
+  if (r.version.find('b') != std::string::npos) return false;
+  const size_t beta = r.tag.find('b');
+  if (beta != std::string::npos && BetaNumber(r.tag.substr(beta)) > 0) r.version += r.tag.substr(beta);
   if (VersionCode(r.version) < 0 ||
       r.tag.size() < 2 || r.tag.size() > 63 || r.tag[0] != 'v' || r.tag[1] < '0' || r.tag[1] > '9' ||
       r.tag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+-") != std::string::npos ||

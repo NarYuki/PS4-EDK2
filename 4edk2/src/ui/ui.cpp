@@ -1083,6 +1083,8 @@ void Root::Focus (Widget *w, bool scroll)
   focus = gFocus = w;
   if (w && scroll && InPage(w)) pages[cur].view->EnsureVisible(w);
   if (w && InPage(w)) pages[cur].lastFocus = w->id;
+  if (ScrollView *v = overlays.empty() ? nullptr : overlays.back()->Scroller())
+    if (w && scroll && Find(v, w->id) == w) v->EnsureVisible(w);
   dirty = true;
 }
 
@@ -1217,6 +1219,8 @@ Widget *Root::Hit (float x, float y)
       Rect vr = pages[cur].view->sr;
       if (!vr.Has(x, y)) continue;
     }
+    if (ScrollView *v = overlays.empty() ? nullptr : overlays.back()->Scroller())
+      if (Find(v, w->id) == w && !v->sr.Has(x, y)) continue;
     return w;
   }
   return nullptr;
@@ -1256,6 +1260,8 @@ bool Root::Update (const Input &in, float dt)
   unsigned keys = in.keys;
   bool     wasFocusPivot = std::find(pivots.begin(), pivots.end(), focus) != pivots.end();
 
+  ScrollView *scroller = overlays.empty() ? pages[cur].view : overlays.back()->Scroller();
+
   if (in.mouse) {
     if (!mouseSeen || in.moved) dirty = true;
     mouseSeen = true;
@@ -1263,15 +1269,15 @@ bool Root::Update (const Input &in, float dt)
     mouseY = in.my;
     Widget *h = Hit((float)in.mx, (float)in.my);
     if (in.moved && h && h != focus && std::find(pivots.begin(), pivots.end(), h) == pivots.end()) Focus(h, false);
-    if (in.wheel && overlays.empty()) pages[cur].view->ScrollBy(-in.wheel * 140.0f), dirty = true;
+    if (in.wheel && scroller) scroller->ScrollBy(-in.wheel * 140.0f), dirty = true;
     if (in.lclick) {
       if (h) {
         Focus(h, false);
         h->Activate();
       } else if (!overlays.empty()) {
         Overlay *o = overlays.back();
-        Rect p = dynamic_cast<Dialog *>(o) ? ((Dialog *)o)->panel : ((Flyout *)o)->panel;
-        if (!p.Has((float)in.mx, (float)in.my) && dynamic_cast<Flyout *>(o)) o->Back();
+        Flyout  *f = dynamic_cast<Flyout *>(o);
+        if (f && !f->panel.Has((float)in.mx, (float)in.my)) o->Back();
       }
     }
     if (in.rclick) keys |= K_BACK;
@@ -1280,7 +1286,7 @@ bool Root::Update (const Input &in, float dt)
     dirty = true;
   }
 
-  if (in.scroll != 0 && overlays.empty()) { pages[cur].view->ScrollBy(in.scroll); dirty = true; }
+  if (in.scroll != 0 && scroller) { scroller->ScrollBy(in.scroll); dirty = true; }
 
   if (!focus) {
     Widget *f = overlays.empty() ? FirstIn(pages[cur].view) : FirstIn(overlays.back());
@@ -1383,6 +1389,8 @@ void Root::DrawHeader (Canvas &c)
       rx -= 20;
     }
   }
+  if (!note.empty())
+    Text(c, sw - safeX - TextW(note, CAPTION), y + 30 + LineH(BODY) / 2, note, CAPTION, th.accent);
   for (Widget *p : pivots) p->Draw(c);
   c.FillRound(pillX.v - pillW.v / 2, safeY + 70 + 60 - 6, pillW.v, 5, 2.5f, th.accent);
 }

@@ -346,13 +346,18 @@ static void *CheckWorker(void *)
   bool ok = NetInit() && Get(std::string(base) + "42edk2-app-v2.bin", &text, nullptr, 576, {}, cancel)
             && ParseSignedIndex(text, r);
 #if !REPEAT_UPDATE
-  if (checkBeta) {
+  std::string betaVersion, newest = ok ? r.tag : "";
+  {
     std::string betaText;
     Release b;
     if (NetInit() && Get(std::string(kBetaUrl) + "42edk2-app-v2.bin", &betaText, nullptr, 576, {}, cancel) &&
         ParseSignedIndex(betaText, b, true) && (!ok || VersionCode(b.version) > VersionCode(r.version))) {
-      r = b;
-      ok = true;
+      if (VersionCode(b.version) > VersionCode(APP_VERSION)) betaVersion = b.version;
+      newest = b.tag;
+      if (checkBeta) {
+        r = b;
+        ok = true;
+      }
     }
   }
 #endif
@@ -380,8 +385,14 @@ static void *CheckWorker(void *)
     }
     r.offerFirmware = installed < VersionCode(r.version);
 #endif
-    checked = r;
   }
+#if !REPEAT_UPDATE
+  r.betaVersion = betaVersion;
+  // text to read only, nothing acts on it
+  if (!newest.empty() && !Get("https://github.com/NarYuki/PS4-EDK2/releases/download/" + newest + "/42edk2-changelog.txt",
+                              &r.changelog, nullptr, 65536, {}, cancel)) r.changelog.clear();
+#endif
+  checked = r;
   __atomic_store_n(&checkState, ok ? 2 : 3, __ATOMIC_RELEASE);
   return nullptr;
 }
@@ -404,7 +415,7 @@ bool PollCheck(Release &out, bool &ok)
   int state = __atomic_load_n(&checkState, __ATOMIC_ACQUIRE);
   if (state < 2) return false;
   ok = state == 2;
-  if (ok) out = checked;
+  out = checked;   // betaVersion counts even when the stable index could not be read
   __atomic_store_n(&checkState, 0, __ATOMIC_RELEASE);
   return true;
 }
@@ -441,7 +452,7 @@ static bool InstallFirmware(const std::string &path, const Release &r)
   std::string tmp = std::string(receipt) + ".new";
   FILE *f = fopen(tmp.c_str(), "w");
   if (f) {
-    int n = fprintf(f, "42EDK2-1 %s %s %lld %s %lld %s\n", r.tag.c_str(), r.version.c_str(),
+    int n = fprintf(f, "42EDK2-1 %s %s %lld %s %lld %s\n", r.tag.c_str(), BaseVersion(r.version).c_str(),
                     r.firmware.size, r.firmware.hash.c_str(), r.package.size, r.package.hash.c_str());
     if (fclose(f) != 0 || n < 0 || rename(tmp.c_str(), receipt) != 0) unlink(tmp.c_str());
   }

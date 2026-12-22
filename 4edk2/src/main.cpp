@@ -31,8 +31,6 @@
 #include <orbis/Sysmodule.h>
 
 #include "ui/ui.h"
-#include <orbis/CommonDialog.h>
-#include <orbis/MsgDialog.h>
 #include "app/app.h"
 #include "app/core.h"
 
@@ -361,98 +359,6 @@ static void RenderNow ()
   gVideo.Present(gBack);
 }
 
-// Service native dialogs once per frame. Keep parameters and text alive until
-// FINISHED and terminate each session before opening another one.
-static bool OpenMessage(const std::string &text, bool question, bool progress)
-{
-  static bool loaded, common;
-  static OrbisMsgDialogParam param;
-  static OrbisMsgDialogUserMessageParam user;
-  static OrbisMsgDialogProgressBarParam bar;
-  static std::string body;
-  int rc;
-  if (!loaded) {
-    rc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_MESSAGE_DIALOG);
-    if (rc < 0) { core::LogMsg(true, "MsgDialog module: 0x%x", rc); return false; }
-    loaded = true;
-  }
-  if (!common) {
-    rc = sceCommonDialogInitialize();
-    if (rc < 0) { core::LogMsg(true, "CommonDialog init: 0x%x", rc); return false; }
-    common = true;
-  }
-  rc = sceMsgDialogInitialize();
-  if (rc < 0) { core::LogMsg(true, "MsgDialog init: 0x%x", rc); return false; }
-  body = text;
-  param = {};
-  user = {};
-  param.baseParam.size = sizeof(param.baseParam);
-  param.baseParam.magic = ORBIS_COMMON_DIALOG_MAGIC_NUMBER + (uint32_t)(uintptr_t)&param.baseParam;
-  param.size = sizeof(param);
-  if (progress) {
-    bar = {};
-    param.mode = ORBIS_MSG_DIALOG_MODE_PROGRESS_BAR;
-    bar.barType = ORBIS_MSG_DIALOG_PROGRESSBAR_TYPE_PERCENTAGE_CANCEL;
-    bar.msg = body.c_str();
-    param.progBarParam = &bar;
-  } else {
-    param.mode = ORBIS_MSG_DIALOG_MODE_USER_MSG;
-    user.buttonType = question ? ORBIS_MSG_DIALOG_BUTTON_TYPE_YESNO_FOCUS_NO : ORBIS_MSG_DIALOG_BUTTON_TYPE_OK;
-    user.msg = body.c_str();
-    param.userMsgParam = &user;
-  }
-  rc = sceMsgDialogOpen(&param);
-  if (rc >= 0) return true;
-  core::LogMsg(true, "MsgDialog open: 0x%x", rc);
-  sceMsgDialogTerminate();
-  return false;
-}
-
-// The worker owns network and disk operations. Service the system UI once
-// per frame, including its asynchronous close before opening a result dialog.
-static int PollProgress(int percent, const char *label)
-{
-  static bool closing;
-  static int last = -1;
-  static unsigned waiting;
-  auto status = sceMsgDialogUpdateStatus();
-  if (status == ORBIS_COMMON_DIALOG_STATUS_INITIALIZED && ++waiting < 120) return 1;
-  if (status == ORBIS_COMMON_DIALOG_STATUS_RUNNING) {
-    if (!closing && percent < 0) {
-      sceMsgDialogClose();
-      closing = true;
-      waiting = 0;
-    }
-    if (!closing && percent != last) {
-      if (label) sceMsgDialogProgressBarSetMsg(0, label);
-      sceMsgDialogProgressBarSetValue(0, percent);
-      last = percent;
-    }
-    if (!closing || ++waiting < 120) return 1;
-  }
-  int result = (closing || percent < 0) ? -1 : 0;
-  sceMsgDialogTerminate();
-  closing = false;
-  waiting = 0;
-  last = -1;
-  return result;
-}
-
-static int PollMessage()
-{
-  static unsigned starting;
-  auto status = sceMsgDialogUpdateStatus();
-  if (status == ORBIS_COMMON_DIALOG_STATUS_INITIALIZED && ++starting < 120) return -1;
-  starting = 0;
-  if (status == ORBIS_COMMON_DIALOG_STATUS_RUNNING) return -1;
-  OrbisMsgDialogResult result = {};
-  int rc = status == ORBIS_COMMON_DIALOG_STATUS_FINISHED ? sceMsgDialogGetResult(&result) : -1;
-  sceMsgDialogClose();
-  sceMsgDialogTerminate();
-  if (rc < 0) { core::LogMsg(true, "MsgDialog result: 0x%x (status %d)", rc, (int)status); return -2; }
-  return result.result == ORBIS_COMMON_DIALOG_RESULT_OK && result.buttonId == ORBIS_MSG_DIALOG_BUTTON_ID_YES;
-}
-
 int main (void)
 {
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -490,10 +396,6 @@ int main (void)
   ui::SetIconFont(&ico);
 
   static app::Platform plat;
-  plat.message = [](const std::string &msg, bool ask) { return OpenMessage(msg, ask, false); };
-  plat.openProgress = [](const std::string &msg) { return OpenMessage(msg, false, true); };
-  plat.pollProgress = PollProgress;
-  plat.pollMessage = PollMessage;
   plat.renderNow   = RenderNow;
   plat.pollCancel  = PollCancel;
   plat.inputStatus = []() {
