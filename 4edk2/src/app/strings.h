@@ -21,7 +21,7 @@ extern Lang gLang;
   X(S_CANCEL_UPDATE, "Cancel this download?", "ダウンロードをキャンセルしますか？") \
   X(S_CONTINUE, "Continue", "続ける") \
   X(S_CANCEL_PENDING, "Cancelling…", "キャンセル中…") \
-  X(S_REOPEN, "Update ready. Close and reopen 42EDK II.", "更新を保存しました。42EDK II を終了して開き直してください。") \
+  X(S_REOPEN, "Package saved to /data/pkg.\nClose 42EDK II, then install it with GoldHEN's Package Installer.", "パッケージを /data/pkg に保存しました。\n42EDK II を終了し、GoldHEN の Package Installer でインストールしてください。") \
   X(S_UPDATE_ERR, "Update failed. See Activity for details.", "更新できませんでした。アクティビティを確認してください。") \
   X(S_SUBTITLE,        "PS4 UEFI Manager",                     "PS4 UEFI マネージャー") \
   X(S_HOME,            "Home",                                 "ホーム") \

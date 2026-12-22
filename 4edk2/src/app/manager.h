@@ -3,7 +3,8 @@
 
 namespace core {
 bool ParseSignedIndex(const std::string &data, Release &release);
-bool StageManager(const char *download, const Release &release);
-void LaunchManager();
-void ConfirmManager();
+// where an app update is saved: GoldHEN's Package Installer lists this folder
+std::string PackagePath(const Release &release);
+bool SavePackage(const char *download, const Release &release);
+void CleanOldUpdates();
 }

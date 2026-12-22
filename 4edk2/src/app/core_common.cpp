@@ -24,6 +24,7 @@ namespace core {
 const char *kBootDir  = CORE_ROOT "/data/ps4-uefi";          // where the ps4-uefi payload looks
 const char *kAppDir   = CORE_ROOT "/data/4edk2";
 const char *kImgDir   = CORE_ROOT "/data/4edk2/img";
+const char *kPkgDir   = CORE_ROOT "/data/pkg";
 const char *kLogFile  = CORE_ROOT "/data/4edk2/log.txt";
 const char *kVramFile = CORE_ROOT "/data/linux/boot/vram.txt";   // shown in the UI
 const char *kFiles[NFILES] = { "ps4-uefi.bin", "phase4.bin" };

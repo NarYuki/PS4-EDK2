@@ -455,9 +455,6 @@ static int PollMessage()
 
 int main (void)
 {
-#ifndef UPDATED_MANAGER
-  core::LaunchManager();
-#endif
   setvbuf(stdout, NULL, _IONBF, 0);
   if (!gVideo.Init()) {
     for (;;) {}
@@ -506,11 +503,8 @@ int main (void)
   plat.version     = APP_VERSION;
   plat.settingsFile = std::string(core::kAppDir) + "/ui.txt";
   app::Init(&plat);
-#ifdef UPDATED_MANAGER
-  RenderNow();
-  core::ConfirmManager();
-  core::FileLog("42EDK II updated manager %s running", APP_VERSION);
-#endif
+  core::FileLog("42EDK II %s running", APP_VERSION);
+  core::CleanOldUpdates();
 
   uint64_t last = sceKernelGetProcessTime();
   for (;;) {

@@ -8,7 +8,7 @@
 
 namespace core {
 
-extern const char *kBootDir, *kAppDir, *kImgDir, *kPayload, *kLogFile, *kVramFile;
+extern const char *kBootDir, *kAppDir, *kImgDir, *kPkgDir, *kPayload, *kLogFile, *kVramFile;
 extern const char *kUpdateUrl;          // GitHub Releases, latest
 enum { NFILES = 2 };
 std::string FileVersion(const char *path, int index);

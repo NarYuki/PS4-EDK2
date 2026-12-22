@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 
+PKG = 'IV0000-UEFI00004_00-4EDK2MANAGER0000.pkg'
+
 def openssl(*args):
     return subprocess.check_output(['openssl', *args])
 
@@ -19,11 +21,10 @@ def sign(key, root, channel):
     fields = line.split()
     if len(fields) != 7 or fields[0] != b'42EDK2-2':
         raise ValueError('invalid package manifest')
-    data = (root / '42edk2.self').read_bytes()
-    if not 0 < len(data) <= 16777216:
-        raise ValueError('invalid application size')
-    fields[0] = b'42EDK2-APP-1/' + channel.encode('ascii')
-    fields[5:] = [str(len(data)).encode(), hashlib.sha256(data).hexdigest().encode()]
+    data = (root / PKG).read_bytes()
+    if fields[5:] != [str(len(data)).encode(), hashlib.sha256(data).hexdigest().encode()]:
+        raise ValueError('the manifest does not name this package')
+    fields[0] = b'42EDK2-APP-2/' + channel.encode('ascii')
     text = b' '.join(fields) + b'\n' + title + b'\n'
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / 'index'
@@ -31,7 +32,7 @@ def sign(key, root, channel):
         sig = openssl('pkeyutl', '-sign', '-inkey', key, '-rawin', '-in', path)
     if len(sig) != 64 or len(text) > 512:
         raise ValueError('invalid signed index')
-    (root / '42edk2-app-v1.bin').write_bytes(sig + text)
+    (root / '42edk2-app-v2.bin').write_bytes(sig + text)
 
 if __name__ == '__main__':
     mode, key, path, *extra = sys.argv[1:]

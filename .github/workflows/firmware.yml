@@ -171,7 +171,7 @@ jobs:
           fi
           make -C 4edk2 TOOLCHAIN="$OO_TOOLCHAIN" VERSION="$ver"
           rm -rf out && mkdir out
-          cp 4edk2/*.pkg 4edk2/build/42edk2.self out/
+          cp 4edk2/*.pkg out/
           echo "$ver" > out/APP_VER
           cd out && sha256sum * | tee SHA256SUMS
 
