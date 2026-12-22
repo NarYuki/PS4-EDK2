@@ -103,6 +103,8 @@ extern Lang gLang;
   X(S_CONFIRM,         "Confirm button",                       "決定ボタン") \
   X(S_CROSS,           "× Cross",                              "× ボタン") \
   X(S_CIRCLE,          "○ Circle",                             "○ ボタン") \
+  X(S_BETA,            "Beta updates",                         "ベータ版を受け取る") \
+  X(S_BETA_DESC,       "Also offer prereleases. They are less tested.", "正式リリース前の版も更新の対象にします。動作確認は十分ではありません。") \
   X(S_ABOUT,           "About",                                "情報") \
   X(S_VERSION,         "Version",                              "バージョン") \
   X(S_PATHS,           "Folders",                              "フォルダー") \

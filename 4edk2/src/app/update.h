@@ -17,7 +17,7 @@ int VersionCode(const std::string &s);
 bool ParseRelease(const std::string &text, Release &out);
 bool Matches(const char *path, const Asset &expected);
 bool PreserveFirmware(const Asset &next);
-bool StartCheck();
+bool StartCheck(bool beta); // beta: also look at the beta channel, the newer release wins
 bool PollCheck(Release &out, bool &ok);
 bool IsManagerPackage(const char *path);
 extern const char kManagerId[];

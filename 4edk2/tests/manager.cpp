@@ -13,6 +13,7 @@ int main(int, char **argv)
   std::string index((std::istreambuf_iterator<char>(file)), {});
   Release r;
   assert(ParseSignedIndex(index, r));
+  { Release b; assert(!ParseSignedIndex(index, b, true)); }   // a stable index is not a beta one
   assert(Matches(argv[2], r.package));
   for (size_t i : {size_t(0), size_t(64), index.size()-1}) {
     auto bad = index;

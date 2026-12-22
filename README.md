@@ -71,6 +71,7 @@ If your console behaves differently, please [submit a hardware report](https://g
 42EDK II checks for updates at launch. Approve each download separately. An app update is saved as a package for GoldHEN to install. Firmware updates are installed in the app. You can defer either update.
 
 - **App** — Open **Settings → About → 42EDK II → Check for updates**. The package is saved to `/data/pkg`: close the app and install it with GoldHEN’s **Package Installer**. Versions 1.00 to 1.04 cannot update to this method by themselves: install the `.pkg` of the [latest release](https://github.com/NarYuki/PS4-EDK2/releases/latest) once by hand.
+- **Beta** — Turn on **Settings → About → Beta updates** to be offered prereleases too.
 - **Firmware** — Select **Update from network** to check manually. A separately installed firmware takes priority over the bundled copy.
 - **USB** — Save [ps4-uefi.bin](https://github.com/NarYuki/PS4-EDK2/releases/latest/download/ps4-uefi.bin) as `4edk2/ps4-uefi.bin` on a USB drive, then select **Update from USB**.
 

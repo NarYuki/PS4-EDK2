@@ -19,12 +19,12 @@ static const char channel[] = "stable";
 #endif
 static const char kPkgPrefix[] = "42EDKII-";
 
-bool ParseSignedIndex(const std::string &data, Release &r)
+bool ParseSignedIndex(const std::string &data, Release &r, bool beta)
 {
   if (data.size() <= 64 || data.size() > 576) return false;
   auto p = reinterpret_cast<const unsigned char *>(data.data());
   if (!ed25519_verify(p, p+64, data.size()-64, kReleaseKey)) return false;
-  const std::string prefix = std::string("42EDK2-APP-2/") + channel + " ";
+  const std::string prefix = std::string("42EDK2-APP-2/") + (beta ? "beta" : channel) + " ";
   if (data.compare(64, prefix.size(), prefix) != 0) return false;
   Release parsed;
   if (!ParseRelease("42EDK2-2 " + data.substr(64+prefix.size()), parsed)) return false;

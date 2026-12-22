@@ -14,6 +14,7 @@ using namespace ui;
 namespace app {
 
 Lang gLang = LANG_EN;
+static bool gBeta = false;            // also offer prereleases (Settings)
 
 const char *T (Str s)
 {
@@ -66,6 +67,7 @@ static void LoadUi ()
     if (!strcmp(l, "theme=dark")) gDark = true;
     if (!strcmp(l, "confirm=circle")) gCircle = true;
     if (!strcmp(l, "confirm=cross")) gCircle = false;
+    if (!strcmp(l, "updates=beta")) gBeta = true;
   }
   fclose(f);
 }
@@ -74,8 +76,8 @@ static void SaveUi ()
 {
   FILE *f = fopen(P->settingsFile.c_str(), "w");
   if (!f) return;
-  fprintf(f, "# 42EDK II display settings\nlang=%s\ntheme=%s\nconfirm=%s\n",
-          gLang == LANG_JA ? "ja" : "en", gDark ? "dark" : "light", gCircle ? "circle" : "cross");
+  fprintf(f, "# 42EDK II display settings\nlang=%s\ntheme=%s\nconfirm=%s\nupdates=%s\n",
+          gLang == LANG_JA ? "ja" : "en", gDark ? "dark" : "light", gCircle ? "circle" : "cross", gBeta ? "beta" : "stable");
   fclose(f);
 }
 
@@ -206,7 +208,7 @@ static void BeginCheck(Check mode)
   if (mode == Application && restartNeeded) { AppMessage(T(S_REOPEN)); return; }
   // A second press during the startup check must not suppress the other offer.
   if (checking) { BusyUpdating(); return; }
-  checking = core::StartCheck();
+  checking = core::StartCheck(gBeta);
   if (!checking) return;
   checkMode = mode;
   Rebuild();
@@ -634,13 +636,18 @@ static ScrollView *BuildSettings ()
   Section(s, S_ABOUT);
   Card *a = new Card(I_INFO, "42EDK II", T(S_VERSION) + std::string(" ") + P->version, new MiniButton(T(downloading && appDownload ? S_CANCEL : S_CHECK), false));
   a->id = "set.about"; a->focusable = true;
+  Card *b = new Card(I_CLOUD, T(S_BETA), T(S_BETA_DESC), new Toggle(gBeta, [](bool on) {
+    gBeta = on;
+    SaveUi();
+  }));
+  b->id = "set.beta";
   Card *p = new Card(I_FOLDER, T(S_PATHS), T(S_PATHS_DESC));
   p->id = "set.paths"; p->focusable = true;
   Card *in = new Card(I_GAMEPAD, T(S_INPUT), P->inputStatus ? P->inputStatus() : "");
   in->id = "set.input"; in->focusable = true;
   a->onClick = []() { BeginCheck(Application); };
   a->hintOk = T(downloading && appDownload ? S_CANCEL : S_CHECK);
-  s->Add(a); s->Add(p); s->Add(in);
+  s->Add(a); s->Add(b); s->Add(p); s->Add(in);
   return MakeView(s);
 }
 

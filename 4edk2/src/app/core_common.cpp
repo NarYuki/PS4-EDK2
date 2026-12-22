@@ -29,6 +29,8 @@ const char *kLogFile  = CORE_ROOT "/data/4edk2/log.txt";
 const char *kVramFile = CORE_ROOT "/data/linux/boot/vram.txt";   // shown in the UI
 const char *kFiles[NFILES] = { "ps4-uefi.bin", "phase4.bin" };
 const char *kUpdateUrl = "https://github.com/NarYuki/PS4-EDK2/releases/latest/download/";
+// A prerelease that only holds the signed index of the newest beta (sign-index.yml, channel "beta")
+const char *kBetaUrl   = "https://github.com/NarYuki/PS4-EDK2/releases/download/beta/";
 
 const char *PayloadPath ()
 {

@@ -330,6 +330,7 @@ static const char *testUrl = "https://github.com/NarYuki/PS4-EDK2/releases/downl
 #endif
 static const char *receipt = "/data/4edk2/firmware.version";
 static int checkState; // 0 idle, 1 working, 2 ready, 3 error
+static bool checkBeta;  // written by StartCheck before the worker exists
 static Release checked;
 
 static void *CheckWorker(void *)
@@ -344,6 +345,17 @@ static void *CheckWorker(void *)
 #endif
   bool ok = NetInit() && Get(std::string(base) + "42edk2-app-v2.bin", &text, nullptr, 576, {}, cancel)
             && ParseSignedIndex(text, r);
+#if !REPEAT_UPDATE
+  if (checkBeta) {
+    std::string betaText;
+    Release b;
+    if (NetInit() && Get(std::string(kBetaUrl) + "42edk2-app-v2.bin", &betaText, nullptr, 576, {}, cancel) &&
+        ParseSignedIndex(betaText, b, true) && (!ok || VersionCode(b.version) > VersionCode(r.version))) {
+      r = b;
+      ok = true;
+    }
+  }
+#endif
   if (ok) {
 #if REPEAT_UPDATE
     r.offerFirmware = true;
@@ -374,9 +386,10 @@ static void *CheckWorker(void *)
   return nullptr;
 }
 
-bool StartCheck()
+bool StartCheck(bool beta)
 {
   if (__atomic_load_n(&checkState, __ATOMIC_ACQUIRE) != 0) return false;
+  checkBeta = beta;
   __atomic_store_n(&checkState, 1, __ATOMIC_RELEASE);
   OrbisPthread thread;
   if (scePthreadCreate(&thread, nullptr, CheckWorker, nullptr, "42EDK-update") == 0)

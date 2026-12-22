@@ -9,6 +9,11 @@ on:
       tag:
         description: Draft release tag whose 42edk2-update-v2.txt is signed (e.g. v1.0.1)
         required: true
+      channel:
+        description: "stable: attach the index to that release. beta: publish it as the newest beta (the release must be public)"
+        type: choice
+        options: [stable, beta]
+        default: stable
 
 permissions:
   contents: write
@@ -22,6 +27,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
           RELEASE_KEY: ${{ secrets.MANAGER_ED25519_PEM }}
         run: |
           set -euo pipefail
@@ -33,7 +39,7 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$out" -p 42edk2-update-v2.txt -p ps4-uefi.bin -p '*.pkg'
           umask 077
           printf '%s\n' "$RELEASE_KEY" > "$key"
-          python3 4edk2/tools/app_index.py sign "$key" "$out" stable
+          python3 4edk2/tools/app_index.py sign "$key" "$out" "$CHANNEL"
           rm -f "$key"
           # the index must name the files of this release
           python3 - "$out" <<'EOF'
@@ -47,4 +53,12 @@ jobs:
           assert f[5] == str(len(app)) and f[6] == hashlib.sha256(app).hexdigest(), 'app mismatch'
           print(text)
           EOF
+          if [ "$CHANNEL" = beta ]; then
+            # the beta release holds nothing but this index; the files stay with their own release
+            test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = false
+            gh release view beta -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+              gh release create beta -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+                --title "42EDK II beta channel" --notes "Update index for 42EDK II's **Beta updates** setting. Nothing here needs to be downloaded by hand."
+            TAG=beta
+          fi
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$out/42edk2-app-v2.bin" --clobber
