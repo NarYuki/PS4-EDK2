@@ -91,14 +91,16 @@ UINT32          mHvBspId;                  // APIC ID of the CPU the host launch
 extern UINT32   mHvApLate;                 // APs the OS starts (HvExit.c untraps the APIC after them)   // test default: noclass (ps4hv.txt on exFAT is not readable)
 
 /**
-  TRUE if the loaded PE image's CodeView record names bootmgfw.pdb or
-  bootmgr.pdb (Windows Boot Manager).  Only the debug directory is read.
+  TRUE if the loaded PE image's CodeView record names bootmgfw*.pdb or
+  bootmgr*.pdb (Windows Boot Manager).  Only the debug directory is read.
+  Pdb: the name found, for the log ("" if none).
 **/
 STATIC
 BOOLEAN
 Ps4IsWindowsBootApp (
-  IN CONST UINT8  *P,
-  IN UINT64       Size
+  IN  CONST UINT8  *P,
+  IN  UINT64       Size,
+  OUT CHAR8        Pdb[48]
   )
 {
   UINT32       Pe, DirRva, DirSize, Rva, Len, I;
@@ -106,7 +108,9 @@ Ps4IsWindowsBootApp (
   CONST UINT8  *Cv;
   CONST CHAR8  *Name;
   CONST CHAR8  *Base;
+  UINTN        N;
 
+  Pdb[0] = 0;
   if ((Size < 0x200) || (P[0] != 'M') || (P[1] != 'Z')) {
     return FALSE;
   }
@@ -151,7 +155,12 @@ Ps4IsWindowsBootApp (
       }
     }
 
-    if ((AsciiStriCmp (Base, "bootmgfw.pdb") == 0) || (AsciiStriCmp (Base, "bootmgr.pdb") == 0)) {
+    for (N = 0; (N < 47) && (Base + N < Name); N++) {
+      Pdb[N] = ((Base[N] >= 'A') && (Base[N] <= 'Z')) ? (CHAR8)(Base[N] + 32) : Base[N];
+    }
+
+    Pdb[N] = 0;
+    if ((AsciiStrnCmp (Pdb, "bootmgfw", 8) == 0) || (AsciiStrnCmp (Pdb, "bootmgr", 7) == 0)) {
       return TRUE;
     }
   }
@@ -1341,6 +1350,27 @@ HvLaunch (
   }
 }
 
+STATIC BOOLEAN  mSeenLoader;                 // HvImageLoaded started the hypervisor (or tried to)
+
+/**
+  An OS takes over and no loader armed the hypervisor: it gets no virtual
+  disk.  Keep the log, with the images that were started, for a report.
+**/
+STATIC
+VOID
+EFIAPI
+HvNoLoader (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  gBS->CloseEvent (Event);
+  if (!mSeenLoader) {
+    DEBUG ((DEBUG_INFO, "PS4HV: an OS starts, but none of the images above is the Windows Boot Manager: no hypervisor, no virtual disk\n"));
+    HvSaveBootLog ();
+  }
+}
+
 STATIC
 VOID
 EFIAPI
@@ -1352,15 +1382,22 @@ HvImageLoaded (
   EFI_HANDLE                 *Handles;
   UINTN                      Count, Index;
   EFI_LOADED_IMAGE_PROTOCOL  *Li;
+  CHAR8                      Pdb[48];
+  BOOLEAN                    Windows;
 
   while (!EFI_ERROR (gBS->LocateHandleBuffer (ByRegisterNotify, NULL, mImageReg, &Count, &Handles))) {
     for (Index = 0; Index < Count; Index++) {
       if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiLoadedImageProtocolGuid, (VOID **)&Li)) &&
-          (Li->ImageBase != NULL) && (mAll || Ps4IsWindowsBootApp (Li->ImageBase, Li->ImageSize)))
+          (Li->ImageBase != NULL))
       {
-        DEBUG ((DEBUG_INFO, "PS4HV: OS loader at %p\n", Li->ImageBase));
+        Windows = Ps4IsWindowsBootApp (Li->ImageBase, Li->ImageSize, Pdb);
+        DEBUG ((DEBUG_INFO, "PS4HV: image at %p, %ld bytes, pdb \"%a\"%a\n", Li->ImageBase, Li->ImageSize, Pdb, Windows ? ": Windows Boot Manager" : ""));
+        if (!Windows && !mAll) {
+          continue;
+        }
+
         // temperature reading (and the fan curve): only for Windows, which leaves the ICC mailbox alone
-        mHvFan.On    = (mHvFan.Regs != 0) && Ps4IsWindowsBootApp (Li->ImageBase, Li->ImageSize);
+        mHvFan.On    = (mHvFan.Regs != 0) && Windows;
         mHvFan.Curve = mHvFan.On && (mHvFan.Config.FanMode == Ps4FanCurve);
         DEBUG ((DEBUG_INFO, "PS4HV: temperature %a, fan curve %a\n", mHvFan.On ? "on" : "off", mHvFan.Curve ? "on" : "off"));
         if (mHvFan.On) {
@@ -1412,6 +1449,7 @@ HvImageLoaded (
         }
         FreePool (Handles);
         gBS->CloseEvent (Event);
+        mSeenLoader = TRUE;
         HvLaunch ();
         HvSaveBootLog ();                        // launched or not: the lines up to here, for 42EDK II
         return;
@@ -1507,7 +1545,16 @@ HvReadyToBoot (
 
   DEBUG ((DEBUG_INFO, "PS4HV: %a\n", Off ? "disabled by settings" : (mAll ? "armed for every OS loader" : "armed for Windows Boot Manager")));
   if (!Off && !EFI_ERROR (gBS->CreateEvent (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, HvImageLoaded, NULL, &Ev))) {
+    EFI_HANDLE  *Handles;
+    UINTN       Count;
+
     gBS->RegisterProtocolNotify (&gEfiLoadedImageProtocolGuid, Ev, &mImageReg);
+    // the firmware's own images, loaded before this: "every OS loader" must not take one of them for the OS
+    while (!EFI_ERROR (gBS->LocateHandleBuffer (ByRegisterNotify, NULL, mImageReg, &Count, &Handles))) {
+      FreePool (Handles);
+    }
+
+    gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, HvNoLoader, NULL, &gEfiEventBeforeExitBootServicesGuid, &Ev);
   }
 }
 

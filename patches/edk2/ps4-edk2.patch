@@ -64,10 +64,10 @@ index 5c0bd05..f17266b 100644
      //
      //  If DataSize == AUTHINFO_SIZE and then PayloadSize is 0.
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-index 0788d85..08e90a0 100644
+index 0788d85..0c4cdcb 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManager.c
-@@ -1,403 +1,524 @@
+@@ -1,403 +1,595 @@
 -/** @file
 -  This file include all platform action which can be customized
 -  by IBV/OEM.
@@ -484,6 +484,7 @@ index 0788d85..08e90a0 100644
 +#include <Library/Ps4ConfigLib.h>
 +#include <Library/DevicePathLib.h>
 +#include <Guid/Ps4InternalDrive.h>
++#include <Protocol/SimpleFileSystem.h>
 +#include <Guid/GlobalVariable.h>
 +#include <Library/PrintLib.h>
 +#include <Library/MemoryAllocationLib.h>
@@ -779,10 +780,62 @@ index 0788d85..08e90a0 100644
 +    Dispatch additional option roms.
 +**/
 +/**
++  PS4: TRUE if the option is a disk image with Windows on it: it leads past
++  the internal drive, and a FAT volume on it has the Windows Boot Manager.
++**/
++STATIC
++BOOLEAN
++Ps4IsWindowsImage (
++  IN EFI_DEVICE_PATH_PROTOCOL  *FilePath
++  )
++{
++  STATIC EFI_GUID                  Marker = PS4_INTERNAL_DRIVE_GUID;
++  EFI_DEVICE_PATH_PROTOCOL         *Path  = FilePath;
++  EFI_DEVICE_PATH_PROTOCOL         *Volume;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *Fs;
++  EFI_FILE_PROTOCOL                *Root, *File;
++  EFI_HANDLE                       *Handles, Drive;
++  UINTN                            Count, I, Size;
++  BOOLEAN                          Found = FALSE;
++
++  if ((FilePath == NULL) || EFI_ERROR (gBS->LocateDevicePath (&Marker, &Path, &Drive)) ||
++      EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Count, &Handles)))
++  {
++    return FALSE;
++  }
++
++  Size = GetDevicePathSize (FilePath) - END_DEVICE_PATH_LENGTH;
++  for (I = 0; (I < Count) && !Found; I++) {
++    Volume = DevicePathFromHandle (Handles[I]);
++    if ((Volume == NULL) || (GetDevicePathSize (Volume) < Size + END_DEVICE_PATH_LENGTH) ||
++        (CompareMem (Volume, FilePath, Size) != 0) ||
++        EFI_ERROR (gBS->HandleProtocol (Handles[I], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs)) ||
++        EFI_ERROR (Fs->OpenVolume (Fs, &Root)))
++    {
++      continue;
++    }
++
++    if (!EFI_ERROR (Root->Open (Root, &File, L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi", EFI_FILE_MODE_READ, 0))) {
++      Found = TRUE;
++      File->Close (File);
++    }
++
++    Root->Close (Root);
++  }
++
++  FreePool (Handles);
++  return Found;
++}
++
++/**
 +  PS4: the variable store is emulated and lost at power-off, so the boot
 +  priority chosen in Ps4SetupApp lives in \ps4setup.cfg (boot.order, by
 +  description).  Rebuild BootOrder from it: the remembered options first, in
 +  that order, then every other option as before.
++
++  With no order chosen, a disk image that has Windows on it goes first: the
++  options are made with USB sticks before it, and Windows Setup, which
++  restarts half way, would start over from its stick.
 +**/
 +/**
 +  PS4: nothing on the internal drive boots (it holds Orbis), yet the boot
@@ -844,9 +897,6 @@ index 0788d85..08e90a0 100644
 +  CHAR8                         Desc[PS4_BOOT_DESC_LEN];
 +
 +  Ps4ConfigLoad (&Cfg);
-+  if (Cfg.BootOrder[0][0] == 0) {
-+    return;
-+  }
 +
 +  Opt = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
 +  if ((Opt == NULL) || (Count == 0)) {
@@ -875,6 +925,20 @@ index 0788d85..08e90a0 100644
 +    }
 +  }
 +
++  if (Cfg.BootOrder[0][0] == 0) {
++    for (I = 0; I < Count; I++) {
++      if (Ps4IsWindowsImage (Opt[I].FilePath)) {
++        Order[Used++] = (UINT16)Opt[I].OptionNumber;
++        Taken[I]      = TRUE;
++        DEBUG ((DEBUG_INFO, "PS4: Boot%04x \"%s\" is a disk image with Windows: first\n", Opt[I].OptionNumber, Opt[I].Description));
++      }
++    }
++
++    if (Used == 0) {
++      goto done;
++    }
++  }
++
 +  for (I = 0; I < Count; I++) {
 +    if (!Taken[I]) {
 +      Order[Used++] = (UINT16)Opt[I].OptionNumber;
@@ -888,7 +952,7 @@ index 0788d85..08e90a0 100644
 +         Used * sizeof (UINT16),
 +         Order
 +         );
-+  DEBUG ((DEBUG_INFO, "PS4: BootOrder from \\ps4setup.cfg, first Boot%04x\n", Order[0]));
++  DEBUG ((DEBUG_INFO, "PS4: BootOrder set, first Boot%04x\n", Order[0]));
 +
 +done:
 +  if (Order != NULL) {
@@ -955,10 +1019,8 @@ index 0788d85..08e90a0 100644
 +    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
 +  }
 +
-+  //
-+  // Register UEFI Shell
-+  //
-+  PlatformRegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", LOAD_OPTION_ACTIVE);
++  // PS4: the UEFI Shell is no boot option (it would start whenever nothing else boots, and leave people at a
++  // prompt): Setup starts it from its Boot page, and Setup is what opens then (PlatformBootManagerUnableToBoot)
 +
 +  // no key hints on the screen: Setup is reached with F2 / Esc / Down regardless (Ps4SetupApp)
 +}
@@ -993,35 +1055,176 @@ index 0788d85..08e90a0 100644
 +  VOID
 +  )
 +{
++  EFI_BOOT_MANAGER_LOAD_OPTION  Menu;
++
++  // PS4: nothing to boot: open Setup, where disks, boot options and the reason are shown
++  while (!EFI_ERROR (EfiBootManagerGetBootManagerMenu (&Menu))) {
++    DEBUG ((DEBUG_INFO, "PS4: nothing could be booted, opening Setup\n"));
++    EfiBootManagerBoot (&Menu);
++    EfiBootManagerFreeLoadOption (&Menu);
++  }
++
 +  return;
 +}
 diff --git a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-index e803cc8..a972129 100644
+index e803cc8..001d831 100644
 --- a/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
 +++ b/UefiPayloadPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-@@ -28,12 +28,14 @@
-   PlatformBootManager.h
- 
- [Packages]
+@@ -1,75 +1,79 @@
+-## @file
+-#  Include all platform action which can be customized by IBV/OEM.
+-#
+-#  Copyright (c) 2012 - 2023, Intel Corporation. All rights reserved.<BR>
+-#  SPDX-License-Identifier: BSD-2-Clause-Patent
+-#
+-##
+-
+-[Defines]
+-  INF_VERSION                    = 0x00010005
+-  BASE_NAME                      = PlatformBootManagerLib
+-  FILE_GUID                      = F0D9063A-DADB-4185-85E2-D7ACDA93F7A6
+-  MODULE_TYPE                    = DXE_DRIVER
+-  VERSION_STRING                 = 1.0
+-  LIBRARY_CLASS                  = PlatformBootManagerLib|DXE_DRIVER
+-
+-#
+-# The following information is for reference only and not required by the build tools.
+-#
+-#  VALID_ARCHITECTURES           = IA32 X64 EBC
+-#
+-
+-[Sources]
+-  PlatformData.c
+-  PlatformConsole.c
+-  PlatformConsole.h
+-  PlatformBootManager.c
+-  PlatformBootManager.h
+-
+-[Packages]
+-  MdePkg/MdePkg.dec
+-  MdeModulePkg/MdeModulePkg.dec
+-  UefiPayloadPkg/UefiPayloadPkg.dec
+-  ShellPkg/ShellPkg.dec
+-
+-[LibraryClasses]
+-  BaseLib
+-  UefiBootServicesTableLib
+-  UefiRuntimeServicesTableLib
+-  UefiLib
+-  UefiBootManagerLib
+-  BootLogoLib
+-  PcdLib
+-  DxeServicesLib
+-  MemoryAllocationLib
+-  DevicePathLib
+-  HiiLib
+-  PrintLib
+-  PlatformHookLib
+-  CapsuleLib
+-  HobLib
+-
+-[Guids]
+-  gEfiEndOfDxeEventGroupGuid
+-  gUefiShellFileGuid
+-
+-[Protocols]
+-  gEfiGenericMemTestProtocolGuid  ## CONSUMES
+-  gEfiGraphicsOutputProtocolGuid  ## CONSUMES
+-  gEfiBootLogoProtocolGuid        ## CONSUMES
+-  gEfiDxeSmmReadyToLockProtocolGuid
+-  gEfiSmmAccess2ProtocolGuid
+-  gEfiSerialIoProtocolGuid
+-  gEfiPciRootBridgeIoProtocolGuid
+-
+-[Pcd]
+-  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
+-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow
+-  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn
+-  gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand
+-  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultBaudRate
+-  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultDataBits
+-  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultParity
+-  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultStopBits
+-  gUefiPayloadPkgTokenSpaceGuid.PcdBootManagerEscape
++## @file
++#  Include all platform action which can be customized by IBV/OEM.
++#
++#  Copyright (c) 2012 - 2023, Intel Corporation. All rights reserved.<BR>
++#  SPDX-License-Identifier: BSD-2-Clause-Patent
++#
++##
++
++[Defines]
++  INF_VERSION                    = 0x00010005
++  BASE_NAME                      = PlatformBootManagerLib
++  FILE_GUID                      = F0D9063A-DADB-4185-85E2-D7ACDA93F7A6
++  MODULE_TYPE                    = DXE_DRIVER
++  VERSION_STRING                 = 1.0
++  LIBRARY_CLASS                  = PlatformBootManagerLib|DXE_DRIVER
++
++#
++# The following information is for reference only and not required by the build tools.
++#
++#  VALID_ARCHITECTURES           = IA32 X64 EBC
++#
++
++[Sources]
++  PlatformData.c
++  PlatformConsole.c
++  PlatformConsole.h
++  PlatformBootManager.c
++  PlatformBootManager.h
++
++[Packages]
 +  Ps4Pkg/Ps4Pkg.dec
-   MdePkg/MdePkg.dec
-   MdeModulePkg/MdeModulePkg.dec
-   UefiPayloadPkg/UefiPayloadPkg.dec
-   ShellPkg/ShellPkg.dec
- 
- [LibraryClasses]
++  MdePkg/MdePkg.dec
++  MdeModulePkg/MdeModulePkg.dec
++  UefiPayloadPkg/UefiPayloadPkg.dec
++  ShellPkg/ShellPkg.dec
++
++[LibraryClasses]
 +  Ps4ConfigLib
-   BaseLib
-   UefiBootServicesTableLib
-   UefiRuntimeServicesTableLib
-@@ -51,6 +53,7 @@
-   HobLib
- 
- [Guids]
++  BaseLib
++  UefiBootServicesTableLib
++  UefiRuntimeServicesTableLib
++  UefiLib
++  UefiBootManagerLib
++  BootLogoLib
++  PcdLib
++  DxeServicesLib
++  MemoryAllocationLib
++  DevicePathLib
++  HiiLib
++  PrintLib
++  PlatformHookLib
++  CapsuleLib
++  HobLib
++
++[Guids]
 +  gEfiGlobalVariableGuid
-   gEfiEndOfDxeEventGroupGuid
-   gUefiShellFileGuid
- 
++  gEfiEndOfDxeEventGroupGuid
++  gUefiShellFileGuid
++
++[Protocols]
++  gEfiGenericMemTestProtocolGuid  ## CONSUMES
++  gEfiGraphicsOutputProtocolGuid  ## CONSUMES
++  gEfiBootLogoProtocolGuid        ## CONSUMES
++  gEfiDxeSmmReadyToLockProtocolGuid
++  gEfiSmmAccess2ProtocolGuid
++  gEfiSerialIoProtocolGuid
++  gEfiPciRootBridgeIoProtocolGuid
++  gEfiSimpleFileSystemProtocolGuid
++
++[Pcd]
++  gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
++  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutRow
++  gEfiMdeModulePkgTokenSpaceGuid.PcdConOutColumn
++  gEfiMdeModulePkgTokenSpaceGuid.PcdConInConnectOnDemand
++  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultBaudRate
++  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultDataBits
++  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultParity
++  gEfiMdePkgTokenSpaceGuid.PcdUartDefaultStopBits
++  gUefiPayloadPkgTokenSpaceGuid.PcdBootManagerEscape
 diff --git a/UefiPayloadPkg/Library/Ps4ResetSystemLib/Ps4ResetSystemLib.c b/UefiPayloadPkg/Library/Ps4ResetSystemLib/Ps4ResetSystemLib.c
 new file mode 100644
 index 0000000..5e81990

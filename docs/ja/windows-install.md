@@ -21,7 +21,7 @@ Windows 11 IoT Enterprise LTSC 2024（26100）
 
 - GoldHEN と **42EDK II** を入れた PS4（メインの README 参照）
 - USB キーボード（とマウス）
-- Windows 10 / 11 のインストール USB（8 GB 以上、Rufus か Media Creation Tool、GPT / UEFI）
+- Windows 10 / 11 のインストール USB（8 GB 以上、Rufus か Media Creation Tool、GPT / UEFI）。Rufus では NTFS ではなく **FAT32** でフォーマットしてください。NTFS の USB では、Windows セットアップに仮想ディスクが出なかったという報告があります（[#44](https://github.com/NarYuki/PS4-EDK2/issues/44)）。NTFS しか選べない場合は **Alt + E** を押します
 - [最新リリース](https://github.com/NarYuki/PS4-EDK2/releases/latest)のドライバ zip のどちらかと `42EDK2-Dashboard.exe`（同じ USB に）
 - 内蔵ドライブの空き容量（Windows 用ディスクイメージに 64 GB 以上）
 

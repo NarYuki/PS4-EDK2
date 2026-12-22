@@ -21,7 +21,7 @@ Windows 11 IoT Enterprise LTSC 2024 (26100).
 
 - A PS4 with GoldHEN and **42EDK II** installed (see the main README)
 - A USB keyboard (and mouse) on the PS4
-- A USB stick (8 GB+) with Windows 10 or 11 setup on it (Rufus or the Media Creation Tool; GPT / UEFI)
+- A USB stick (8 GB+) with Windows 10 or 11 setup on it (Rufus or the Media Creation Tool; GPT / UEFI). In Rufus, format it as **FAT32**, not NTFS: with an NTFS stick the disk image did not show up in Windows Setup ([#44](https://github.com/NarYuki/PS4-EDK2/issues/44)). If Rufus only offers NTFS, press **Alt + E**
 - One of the two driver zips and `42EDK2-Dashboard.exe` from the [latest release](https://github.com/NarYuki/PS4-EDK2/releases/latest), on the same stick
 - Free space on the PS4's internal drive for the Windows disk image (64 GB or more)
 
