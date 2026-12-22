@@ -47,7 +47,7 @@
 UINT64 EFIAPI HvExitC (UINT8 *Vmcb, VOID *G);
 extern UINT8  HvApStart[], HvApEnd[], HvApGdtrBase[], HvApPm32Off[], HvApBaseImm[], HvApLm64Off[], HvApLm64Entry[], HvApPm32Entry[], HvApCr3[], HvApTarget[], HvApTable[];
 extern UINT8  HvApMain[];
-extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvXhcMsi[], HvXhcMsiOff[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
+extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvXhcMsi[], HvXhcMsiOff[], HvXhcPmOff[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
 extern UINT32 mHvArmed;
 extern UINT8  HvTailPtr[], HvPutcPtr[], HvFlushPtr[], HvLeavePtr[], HvIoCorePtr[], HvIoCoreId[], HvIoCoreIdtr[], HvNmiIret[];
 
@@ -1181,7 +1181,7 @@ HvLaunch (
     *(UINT64 *)(Blob + (HvGlueMsi - HvBlobStart)) = Bar4 ? Bar4 + 0x1C8400 : 0;
     gHvXhcMsi = (volatile UINT64 *)(Blob + (HvXhcMsi - HvBlobStart));   // the guest's 14.7 MSI, for HvXhcWatch
     {
-      // where 14.7's MSI capability is: 0x50 on Aeolia and Belize, 0xE0 on Baikal (its address and data move with it)
+      // where 14.7's MSI and power management capabilities are: 0x50 and 0x40 on Belize, 0xE0 and 0xF8 on Baikal
       UINT32  Ptr = Cf8Read (0x14, 7, 0x34) & 0xFC;
       UINT32  N, Cap;
 
@@ -1190,13 +1190,14 @@ HvLaunch (
         if ((Cap & 0xFF) == 0x05) {
           Blob[HvXhcMsiOff - HvBlobStart]     = (UINT8)(Ptr + 4);
           Blob[HvXhcMsiOff - HvBlobStart + 1] = (UINT8)(Ptr + ((Cap & BIT23) ? 12 : 8));   // 64-bit capable: data after address high
-          break;
+        } else if ((Cap & 0xFF) == 0x01) {
+          Blob[HvXhcPmOff - HvBlobStart] = (UINT8)(Ptr + 4);
         }
 
         Ptr = (Cap >> 8) & 0xFC;
       }
 
-      DEBUG ((DEBUG_INFO, "PS4HV: 14.7 MSI address at %x, data at %x\n", Blob[HvXhcMsiOff - HvBlobStart], Blob[HvXhcMsiOff - HvBlobStart + 1]));
+      DEBUG ((DEBUG_INFO, "PS4HV: 14.7 MSI address at %x, data at %x, power control at %x\n", Blob[HvXhcMsiOff - HvBlobStart], Blob[HvXhcMsiOff - HvBlobStart + 1], Blob[HvXhcPmOff - HvBlobStart]));
     }
     DEBUG ((DEBUG_INFO, "PS4HV: glue MSI block at %lx (14.7 MSI mirrored)\n", Bar4 ? Bar4 + 0x1C8400 : 0));
   }

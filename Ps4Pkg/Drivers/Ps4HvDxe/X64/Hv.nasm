@@ -63,6 +63,7 @@ global ASM_PFX(HvCf8)
 global ASM_PFX(HvGlueMsi)
 global ASM_PFX(HvXhcMsi)
 global ASM_PFX(HvXhcMsiOff)
+global ASM_PFX(HvXhcPmOff)
 global ASM_PFX(HvUart)
 global ASM_PFX(HvNoClass)
 global ASM_PFX(HvBar147)
@@ -511,10 +512,11 @@ HvLoop:
     or      dword [rsi + V_RAX], 6          ; MEM + BUS MASTER stay on
     jmp     .io_pass
 .io_nobar:
-    ; 14.7 power management control (PM capability at 0x40, PMCSR at 0x44):
-    ; the function stays in D0.  In D3 the HBA behind BAR2 is as unreachable
-    ; as with decoding off, whatever the command register says.
-    cmp     eax, 0x44
+    ; 14.7 power management control (PMCSR, at HvXhcPmOff: 0x44 on Belize,
+    ; 0xFC on Baikal): the function stays in D0.  In D3 the HBA behind BAR2 is
+    ; as unreachable as with decoding off, whatever the command register says.
+    movzx   ecx, byte [rel ASM_PFX(HvXhcPmOff)]
+    cmp     eax, ecx
     jne     .io_nopm
     test    r9d, 1
     jnz     .io_pass
@@ -1144,6 +1146,7 @@ ASM_PFX(HvBar14Probe): times 48 dd 0
 ASM_PFX(HvGlueMsi):   dq 0
 ASM_PFX(HvXhcMsi):    dq 0                   ; 14.7's MSI as the guest set it: data << 32 | address low
 ASM_PFX(HvXhcMsiOff): db 0x54, 0x5C            ; 14.7's MSI address low and data in config space (Belize; patched)
+ASM_PFX(HvXhcPmOff):  db 0x44                  ; 14.7's power control register in config space (Belize; patched)
 ASM_PFX(HvUart):      dq 0xD0340000            ; console UART (Ps4SbGetUartBase, patched by Ps4HvDxe)
 ASM_PFX(HvExitCPtr):  dq 0
 ASM_PFX(HvNvmeCfgPtr): dq 0                   ; HvNvmeCfgIo (HvNvme.c), 0: no image disk
