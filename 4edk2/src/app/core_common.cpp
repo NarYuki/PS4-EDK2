@@ -26,7 +26,6 @@ const char *kAppDir   = CORE_ROOT "/data/4edk2";
 const char *kImgDir   = CORE_ROOT "/data/4edk2/img";
 const char *kPkgDir   = CORE_ROOT "/data/pkg";
 const char *kLogFile  = CORE_ROOT "/data/4edk2/log.txt";
-const char *kVramFile = CORE_ROOT "/data/linux/boot/vram.txt";   // shown in the UI
 const char *kFiles[NFILES] = { "ps4-uefi.bin", "phase4.bin" };
 const char *kUpdateUrl = "https://github.com/NarYuki/PS4-EDK2/releases/latest/download/";
 // A prerelease that only holds the signed index of the newest beta (sign-index.yml, channel "beta")
@@ -91,7 +90,6 @@ std::string FileVersion(const char *path, int index)
 }
 
 const int   kSizes[7] = { 8, 16, 32, 64, 128, 256, 512 };
-const int   kVram[4]  = { 256, 512, 1024, 2048 };   // 256 MiB is the floor
 
 static std::vector<LogLine> gLog;
 
@@ -297,6 +295,8 @@ void Mkdirs (void)
   mkdir(kImgDir, 0777);
   snprintf(p, sizeof(p), "%s/data/linux", CORE_ROOT);
   mkdir(p, 0777);
+  snprintf(p, sizeof(p), "%s/data/linux/boot", CORE_ROOT);
+  mkdir(p, 0777);
   mkdir(kBootDir, 0777);
   EnsureTpmNv();
   EnsureSetupNv();
@@ -377,6 +377,7 @@ void Commit (const char *dst)
 void Init ()
 {
   Mkdirs();
+  ApplySetupVram();
   ExportUefiLog();
   LogMsg(false, "Ready. Firmware: %s   Images: %s", kBootDir, kImgDir);
 }
@@ -573,52 +574,74 @@ bool DeleteImage (const std::string &name)
 }
 
 // ---------------------------------------------------------------- VRAM carve-out
-// Spec: docs/loader/README.md "Spec for the 42EDK II app".  vram.txt is
-// plain decimal MiB; the AIO loader reads /data/linux/boot/vram.txt, the
-// ps4-uefi payload /data/ps4-uefi/vram.txt - both are written.  No file =
-// 2048, so the default is set by deleting the files, never by writing 2048.
-// A vram.txt on a USB stick wins over both (the UI warns).
+// GPU memory is set in 42UEFI Setup only (gpu.vram in ps4setup.nv).  The loader needs the size before the firmware
+// runs, from vram.txt (plain decimal MiB): it is written from Setup's value here, else every boot starts with the
+// loader's size and the firmware restarts once to apply Setup's.
+// "auto" leaves a vram.txt that older versions of this app wrote: it was the user's choice.
 
-static const char *kVramFiles[2] = { CORE_ROOT "/data/linux/boot/vram.txt", CORE_ROOT "/data/ps4-uefi/vram.txt" };
+static const char *kVramFiles[2] = { CORE_ROOT "/data/ps4-uefi/vram.txt", CORE_ROOT "/data/linux/boot/vram.txt" };
+static const char *kVramMark     = CORE_ROOT "/data/4edk2/vram.from-setup";   // vram.txt holds Setup's value
 
-static int ReadVramFile (const char *path, bool *present)
+static uint32_t Crc32 (const uint8_t *p, size_t n)
+{
+  uint32_t c = 0xffffffffu;
+  while (n--) {
+    c ^= *p++;
+    for (int i = 0; i < 8; i++) c = (c >> 1) ^ (0xedb88320u & (0u - (c & 1)));
+  }
+  return ~c;
+}
+
+// Setup's GPU memory in MiB; 0: automatic, or no settings saved.  The file: Ps4ConfigLib.c (two slots, newest wins).
+static int SetupVramMiB ()
+{
+  struct Hdr { char magic[8]; uint32_t version, length; uint64_t seq; uint32_t textCrc, hdrCrc; };
+  static uint8_t slot[32 * 512];
+  char     path[256];
+  uint64_t best = 0;
+  int      mib = 0;
+  bool     found = false;
+
+  snprintf(path, sizeof(path), "%s/ps4setup.nv", kImgDir);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return 0;
+  for (int s = 0; s < 2; s++) {
+    if (pread(fd, slot, sizeof(slot), (off_t)s * (off_t)sizeof(slot)) != (ssize_t)sizeof(slot)) continue;
+    Hdr h;
+    memcpy(&h, slot, sizeof(h));
+    const uint32_t crc = h.hdrCrc;
+    h.hdrCrc = 0;
+    if (memcmp(h.magic, "PS4SETUP", 8) || h.version != 1 || h.length >= 8192 || crc != Crc32((uint8_t *)&h, sizeof(h)) ||
+        h.textCrc != Crc32(slot + 512, h.length) || (found && h.seq <= best)) continue;
+    found = true;
+    best = h.seq;
+    mib = 0;
+    std::string text((const char *)slot + 512, h.length);
+    size_t at = text.compare(0, 9, "gpu.vram=") == 0 ? 0 : text.find("\ngpu.vram=");
+    if (at == std::string::npos) continue;
+    int v = atoi(text.c_str() + at + (at ? 10 : 9));
+    if (v == 256 || v == 512 || v == 1024 || v == 2048) mib = v;
+  }
+  close(fd);
+  return mib;
+}
+
+static int ReadVramFile (const char *path)      // 0: none, or not a size the loader takes
 {
   char b[32] = { 0 };
   int  fd = open(path, O_RDONLY);
-  *present = fd >= 0;
-  if (fd < 0) return VRAM_DEFAULT;
+  if (fd < 0) return 0;
   ssize_t n = read(fd, b, sizeof(b) - 1);
   close(fd);
   int v = (n > 0) ? atoi(b) : 0;
-  return (v >= 32 && v <= 4096) ? v : VRAM_DEFAULT;   // the loader's own range check
+  return (v >= 32 && v <= 4096) ? v : 0;
 }
 
 int VramMiB ()
 {
-  bool p;
-  for (const char *f : kVramFiles) {
-    int v = ReadVramFile(f, &p);
-    if (p) return v;
-  }
+  if (int v = SetupVramMiB()) return v;
+  for (const char *f : kVramFiles) if (int v = ReadVramFile(f)) return v;
   return VRAM_DEFAULT;
-}
-
-bool VramIsSet ()
-{
-  bool p, any = false;
-  for (const char *f : kVramFiles) { ReadVramFile(f, &p); any |= p; }
-  return any;
-}
-
-std::string VramUsbOverride ()
-{
-#ifdef CORE_HOST_USB
-  const char *c[] = { CORE_HOST_USB "/vram.txt", CORE_HOST_USB "/ps4-uefi/vram.txt" };
-#else
-  const char *c[] = { "/mnt/usb0/vram.txt", "/mnt/usb1/vram.txt", "/mnt/usb0/ps4-uefi/vram.txt", "/mnt/usb1/ps4-uefi/vram.txt" };
-#endif
-  for (const char *p : c) if (FileSize(p) >= 0) return p;
-  return "";
 }
 
 static bool WriteVram (const char *path, int mib)
@@ -633,41 +656,32 @@ static bool WriteVram (const char *path, int mib)
     close(fd);
   }
   if (!ok || rename(tmp, path) != 0) {
+    int e = errno;
     unlink(tmp);
-    LogMsg(true, "Could not write %s (%s)", path, strerror(errno));
+    LogMsg(true, "Could not write %s (%s)", path, strerror(e));
     return false;
   }
   return true;
 }
 
-bool SetVramMiB (int mib)
+void ApplySetupVram ()
 {
-  bool okv = false;
-  for (int v : kVram) okv |= (v == mib);
-  if (!okv) {
-    LogMsg(true, "VRAM %d MiB is not offered", mib);
-    return false;
+  const int mib = SetupVramMiB();
+  if (mib == 0) {
+    if (FileSize(kVramMark) < 0) return;
+    for (const char *f : kVramFiles) unlink(f);
+    unlink(kVramMark);
+    LogMsg(false, "GPU memory: automatic, as set in UEFI Setup");
+    return;
   }
-  Mkdirs();
-  char d[256];
-  snprintf(d, sizeof(d), "%s/data/ps4-uefi", CORE_ROOT);
-  mkdir(d, 0777);
+  bool same = FileSize(kVramMark) >= 0;
+  for (const char *f : kVramFiles) same &= ReadVramFile(f) == mib;
+  if (same) return;
+  int fd = open(kVramMark, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd >= 0) close(fd);
   bool ok = true;
-  if (mib == VRAM_DEFAULT) {
-    for (const char *f : kVramFiles) {
-      if ((unlink(f) != 0) && (errno != ENOENT)) {
-        LogMsg(true, "Could not delete %s (%s)", f, strerror(errno));
-        ok = false;
-      }
-    }
-    if (ok) LogMsg(false, "VRAM carve-out back to the default %d MiB (vram.txt removed), used from the next boot", mib);
-  } else {
-    for (const char *f : kVramFiles) ok &= WriteVram(f, mib);
-    if (ok) LogMsg(false, "VRAM carve-out set to %d MiB (%s, %s), used from the next boot", mib, kVramFiles[0], kVramFiles[1]);
-  }
-  std::string usb = VramUsbOverride();
-  if (!usb.empty()) LogMsg(true, "%s is on a USB stick and wins over this setting", usb.c_str());
-  return ok;
+  for (const char *f : kVramFiles) ok &= WriteVram(f, mib);
+  if (ok) LogMsg(false, "GPU memory: %d MiB, as set in UEFI Setup", mib);
 }
 
 // ---------------------------------------------------------------- early display (phase4)

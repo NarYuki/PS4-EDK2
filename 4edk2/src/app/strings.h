@@ -88,9 +88,7 @@ extern Lang gLang;
   X(S_BOOT_SENT,       "Loader sent",                          "ローダーを送信しました") \
   X(S_BOOT_SECTION,    "Boot",                                 "ブート") \
   X(S_VRAM,            "GPU memory", "GPU メモリ") \
-  X(S_VRAM_DESC,       "A fixed value in UEFI Setup takes priority.", "UEFI Setup で指定した固定値が優先されます。") \
-  X(S_VRAM_USB,        "%s on the USB stick wins over this setting.", "USB の %s がこの設定より優先されます。") \
-  X(S_VRAM_DEFAULT,    "not set: loader default", "未設定: ローダー既定値") \
+  X(S_VRAM_DESC,       "Change it in 42UEFI Setup.", "42UEFI Setup で変更します。") \
   X(S_EARLYCON,        "Early boot diagnostics", "起動時の診断表示") \
   X(S_EARLYCON_DESC,   "Show colour bars and boot logs before UEFI starts.", "UEFI 起動前にカラーバーとログを表示します。") \
   X(S_DISPLAY,         "Display & controls",                   "表示と操作") \

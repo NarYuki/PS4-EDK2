@@ -213,6 +213,7 @@ long long FreeBytes (void)
 
 bool BootUefi (void)
 {
+  ApplySetupVram();
   const char *pl   = PayloadPath();
   long long   size = FileSize(pl);
   if (size <= 0) {

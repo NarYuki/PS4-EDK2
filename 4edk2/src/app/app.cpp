@@ -590,9 +590,8 @@ static ScrollView *BuildHome ()
   Card *c2 = new Card(I_DISK, T(S_IMAGES), core::kImgDir, new ValueText(F(T(S_IMAGES_N), nimg)));
   c2->id = "home.disks"; c2->chevron = true; c2->hintOk = T(S_VIEW);
   c2->onClick = []() { gRoot->SelectPage(PG_DISKS, true); };
-  Card *c3 = new Card(I_CHIP, T(S_VRAM), core::kVramFile, new ValueText(VramText(core::VramMiB())));
-  c3->id = "home.vram"; c3->chevron = true; c3->hintOk = T(S_VIEW);
-  c3->onClick = []() { gRoot->SelectPage(PG_SETTINGS, false); gRoot->FocusId("set.vram"); };
+  Card *c3 = new Card(I_CHIP, T(S_VRAM), T(S_VRAM_DESC), new ValueText(VramText(core::VramMiB())));
+  c3->id = "home.vram"; c3->focusable = true;
   s->Add(c1); s->Add(c2); s->Add(c3);
   return MakeView(s);
 }
@@ -670,28 +669,6 @@ static ScrollView *BuildSettings ()
 {
   Stack *s = PageStack(S_SETTINGS);
   Section(s, S_BOOT_SECTION);
-  std::vector<std::string> vo;
-  int vsel = 0, cur = core::VramMiB();
-  for (int i = 0; i < 4; i++) {
-    int v = core::kVram[i];
-    // the default is "automatic", as in the firmware's Setup (gpu.vram=auto): no vram.txt, the loader takes 256 MiB
-    vo.push_back(v == core::VRAM_DEFAULT ? F(gLang == LANG_JA ? "自動（%s）" : "Auto (%s)", VramText(v).c_str()) : VramText(v));
-    if (v == cur) vsel = i;
-  }
-  Combo *vc = new Combo(vo, vsel, [](int i) {
-    size_t before = core::Log().size();
-    core::SetVramMiB(core::kVram[i]);
-    Report(before, S_DONE);
-    Rebuild();
-  });
-  vc->openHint = T(S_OPEN); vc->changeHint = T(S_CHANGE);
-  std::string vd = T(S_VRAM_DESC);
-  std::string usb = core::VramUsbOverride();
-  if (!usb.empty()) vd += "  " + F(T(S_VRAM_USB), usb.c_str());
-  Card *v = new Card(I_CHIP, T(S_VRAM), vd, vc);
-  v->id = "set.vram";
-  s->Add(v);
-
   Toggle *et = new Toggle(core::EarlyDisplayOn(), [](bool on) {
     size_t before = core::Log().size();
     core::SetEarlyDisplay(on);

@@ -123,26 +123,12 @@ static void pat_restore(void)
 }
 
 /* ---------------- UART ---------------- */
-/* A UART that stops draining (or drains far below 115200 baud) is given up on
- * for the rest of phase4: otherwise every character of the log costs a full
- * timeout and the boot crawls for minutes before the display comes up.
- * 20000 polls is ~20 ms, well over one character at 115200. */
-static int uart_dead;
-
 static void uart_putc(char c)
 {
 	volatile uint32_t *u = (volatile uint32_t *)phase4_uart_base;
-	int i;
-
-	if (uart_dead)
-		return;
-	for (i = 0; i < 20000; i++)
+	for (int i = 0; i < 1000000; i++)
 		if (u[5] & 0x20)
 			break;
-	if (i == 20000) {
-		uart_dead = 1;
-		return;
-	}
 	u[0] = (uint8_t)c;
 }
 
@@ -842,6 +828,33 @@ static int hex8(const uint8_t *p, uint32_t *out)
 	return 1;
 }
 
+/* The boot log's fixed place must be plain RAM of this console, and not where
+ * the loader put itself, the ramdisk (the drive key is still read from it) or
+ * boot_params. */
+static const char *boot_log_place(const struct e820e *e, uint32_t n, void *bp, uint64_t self_lo, uint64_t self_hi)
+{
+	const uint64_t lo = PS4_BOOT_LOG_PHYS, hi = lo + PS4_BOOT_LOG_BYTES;
+	uint64_t rd = rd32(bp, BP_RAMDISK_IMAGE) | ((uint64_t)rd32(bp, BP_EXT_RAMDISK_IMAGE) << 32);
+	uint64_t sz = rd32(bp, BP_RAMDISK_SIZE) | ((uint64_t)rd32(bp, BP_EXT_RAMDISK_SIZE) << 32);
+	int ram = 0;
+
+	for (uint32_t i = 0; i < n; i++) {
+		if (e[i].t == 1 && e[i].a <= lo && e[i].a + e[i].s >= hi)
+			ram = 1;
+		else if (e[i].t != 1 && e[i].a < hi && e[i].a + e[i].s > lo)
+			return "reserved memory";
+	}
+	if (!ram)
+		return "not RAM";
+	if (self_lo < hi && self_hi > lo)
+		return "the loader";
+	if (sz && rd < hi && rd + sz > lo)
+		return "the ramdisk";
+	if ((uint64_t)bp < hi && (uint64_t)bp + 4096 > lo)
+		return "boot_params";
+	return 0;
+}
+
 static int find_hdd_key(void *bp, uint8_t *key)
 {
 	static const char want[16] = "eap_hdd_key.bin";   /* with its NUL */
@@ -1008,7 +1021,6 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	int warm = magic == PS4_WARM_MAGIC;
 	setup_paging();
 	phase4_uart_base = ps4_uart_base();
-	uart_dead = 0; /* judged again at the real address */
 	install_idt();
 	puts_("\n\n==== ps4-uefi phase4: UPL loader ====\n");
 	if (ps4_is_baikal())
@@ -1112,14 +1124,15 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	 * which takes the running output over (Ps4EarlyCon.h). */
 	int info_screen = 0;
 	int display_page = !(PS4_EARLY_CON_PHYS + 4096 > self_lo && PS4_EARLY_CON_PHYS < self_hi);
-	int log_area = !(PS4_BOOT_LOG_PHYS + PS4_BOOT_LOG_BYTES > self_lo && PS4_BOOT_LOG_PHYS < self_hi);
+	const char *log_blocked = boot_log_place(e820, n, bp, self_lo, self_hi);
+	int log_area = !log_blocked;
 	if (log_area) {
 		/* what was printed so far waits in econ_log (while the log is on) */
 		Ps4BootLogInit();
 		Ps4BootLogWrite((PS4_BOOT_LOG *)PS4_BOOT_LOG_PHYS, econ_log, econ_len);
 		blog_ready = 1;
 	} else {
-		puts_("boot log       = off (its area overlaps the loader)\n");
+		puts_("boot log       = off, its area is taken: "); puts_(log_blocked); puts_("\n");
 	}
 	{
 		PS4_EARLY_CON *con = (PS4_EARLY_CON *)PS4_EARLY_CON_PHYS;

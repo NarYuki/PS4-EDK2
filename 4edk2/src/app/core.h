@@ -8,14 +8,13 @@
 
 namespace core {
 
-extern const char *kBootDir, *kAppDir, *kImgDir, *kPkgDir, *kBetaUrl, *kPayload, *kLogFile, *kVramFile;
+extern const char *kBootDir, *kAppDir, *kImgDir, *kPkgDir, *kBetaUrl, *kPayload, *kLogFile;
 extern const char *kUpdateUrl;          // GitHub Releases, latest
 enum { NFILES = 2 };
 std::string FileVersion(const char *path, int index);
 extern const char *kFiles[NFILES];      // [0] ps4-uefi.bin (required), [1] phase4.bin (optional override)
 const char *PayloadPath ();             // installed ps4-uefi.bin, else the one bundled in the app
 extern const int   kSizes[7];          // disk image sizes (GiB)
-extern const int   kVram[4];           // carve-out choices (MiB)
 enum { KEEP_FREE_GIB = 10, VRAM_DEFAULT = 256 };
 
 struct LogLine {
@@ -62,9 +61,7 @@ std::vector<Image> ScanImages ();
 bool DeleteImage (const std::string &name);
 
 int  VramMiB ();                        // value the loader will use
-bool VramIsSet ();                      // a vram.txt exists
-bool SetVramMiB (int mib);              // 2048 (default) deletes the files
-std::string VramUsbOverride ();         // a USB vram.txt that wins, or ""
+void ApplySetupVram ();                 // hands Setup's GPU memory to the loader (vram.txt)
 bool EarlyDisplayOn ();                 // phase4 shows the boot log on colour bars (default off)
 bool SetEarlyDisplay (bool on);         // earlycon.txt + the ps4.earlycon= token of bootargs.txt
 
