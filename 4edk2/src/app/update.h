@@ -9,8 +9,7 @@ struct Asset {
 };
 struct Release {
   std::string tag, version, name;
-  Asset firmware, package, manager;
-  std::string index;
+  Asset firmware, package;
   bool offerFirmware = false;
   std::string currentFirmware;
 };
@@ -22,7 +21,7 @@ bool StartCheck();
 bool PollCheck(Release &out, bool &ok);
 bool IsManagerPackage(const char *path);
 extern const char kManagerId[];
-enum class UpdateResult { Staged, Installed, Cancelled, Failed };
+enum class UpdateResult { Saved, Installed, Cancelled, Failed };
 bool StartUpdate(const Release &release, bool app);
 int UpdatePercent(); // 0..100 downloading, 101 verifying, 102 installing
 bool CancelUpdate();

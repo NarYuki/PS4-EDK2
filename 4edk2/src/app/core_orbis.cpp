@@ -342,7 +342,7 @@ static void *CheckWorker(void *)
 #else
   const char *base = kUpdateUrl;
 #endif
-  bool ok = NetInit() && Get(std::string(base) + "42edk2-app-v1.bin", &text, nullptr, 576, {}, cancel)
+  bool ok = NetInit() && Get(std::string(base) + "42edk2-app-v2.bin", &text, nullptr, 576, {}, cancel)
             && ParseSignedIndex(text, r);
   if (ok) {
 #if REPEAT_UPDATE
@@ -429,7 +429,7 @@ static bool InstallFirmware(const std::string &path, const Release &r)
   FILE *f = fopen(tmp.c_str(), "w");
   if (f) {
     int n = fprintf(f, "42EDK2-1 %s %s %lld %s %lld %s\n", r.tag.c_str(), r.version.c_str(),
-                    r.firmware.size, r.firmware.hash.c_str(), r.manager.size, r.manager.hash.c_str());
+                    r.firmware.size, r.firmware.hash.c_str(), r.package.size, r.package.hash.c_str());
     if (fclose(f) != 0 || n < 0 || rename(tmp.c_str(), receipt) != 0) unlink(tmp.c_str());
   }
 #endif
@@ -440,15 +440,16 @@ static void *DownloadWorker(void *)
 {
   const Release &r = job;
   bool app = installingApp;
-  const Asset &asset = app ? r.manager : r.firmware;
-  const char *name = app ? "42edk2.self" : kFiles[0];
+  const Asset &asset = app ? r.package : r.firmware;
+  const char *name = app ? "IV0000-UEFI00004_00-4EDK2MANAGER0000.pkg" : kFiles[0];
 #if REPEAT_UPDATE
   std::string url = std::string(testUrl) + name;
 #else
   std::string url = "https://github.com/NarYuki/PS4-EDK2/releases/download/" + r.tag + "/" + name;
 #endif
-  std::string path = app ? "/data/4edk2/manager.part" : std::string(kBootDir) + "/ps4-uefi.bin.new";
+  std::string path = app ? PackagePath(r) + ".part" : std::string(kBootDir) + "/ps4-uefi.bin.new";
   bool cancelled = false;
+  if (app) mkdir(kPkgDir, 0777);
   unlink(path.c_str());
   auto progress = [](long long n, long long size) {
     int old = phase.load();
@@ -473,9 +474,9 @@ static void *DownloadWorker(void *)
     if (!ok && failure.empty()) failure = "Firmware file replacement failed";
     outcome = ok ? UpdateResult::Installed : UpdateResult::Failed;
   } else {
-    if (StageManager(path.c_str(), r)) outcome = UpdateResult::Staged;
+    if (SavePackage(path.c_str(), r)) outcome = UpdateResult::Saved;
     else {
-      failure = "Could not stage verified 42EDK II update";
+      failure = "Could not save the package to /data/pkg";
       outcome = UpdateResult::Failed;
     }
   }

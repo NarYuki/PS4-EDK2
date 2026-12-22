@@ -254,7 +254,7 @@ static void UpdatePrompts(float dt)
   if (downloading) {
     if (!resultPending) {
       resultPending = core::PollUpdate(completed, completedError);
-      if (progressOpen && resultPending && completed == core::UpdateResult::Staged) {
+      if (progressOpen && resultPending && completed == core::UpdateResult::Saved) {
         progressOpen = P->pollProgress(100, T(S_DONE)) == 1;
         return;
       }
@@ -274,10 +274,10 @@ static void UpdatePrompts(float dt)
     const auto &error = completedError;
     downloading = false;
     bool failed = result == core::UpdateResult::Failed;
-    bool installed = result == core::UpdateResult::Installed || result == core::UpdateResult::Staged;
+    bool installed = result == core::UpdateResult::Installed || result == core::UpdateResult::Saved;
     if (appDownload && installed) {
       restartNeeded = true;
-      pendingFirmware = false; // recheck the active firmware after reopening
+      pendingFirmware = false; // recheck the active firmware after the installation
     }
     std::string msg = T(failed ? S_UPDATE_ERR : !installed ? S_CANCELLED :
                         appDownload ? S_REOPEN : S_DONE);

@@ -57,9 +57,9 @@ The original PS4 and PS4 Pro are untested. If you try either model, please [subm
 
 ## App and firmware updates
 
-42EDK II checks for updates at launch. Approve each download separately. App updates use the PS4 system dialog. Firmware updates use the in-app dialog. You can defer either update.
+42EDK II checks for updates at launch. Approve each download separately. An app update is saved as a package for GoldHEN to install. Firmware updates are installed in the app. You can defer either update.
 
-- **App** — Open **Settings → About → 42EDK II → Check for updates**. Reopen the app after installation.
+- **App** — Open **Settings → About → 42EDK II → Check for updates**. The package is saved to `/data/pkg`: close the app and install it with GoldHEN’s **Package Installer**. Versions 1.00 to 1.04 cannot update to this method by themselves: install the `.pkg` of the [latest release](https://github.com/NarYuki/PS4-EDK2/releases/latest) once by hand.
 - **Firmware** — Select **Update from network** to check manually. A separately installed firmware takes priority over the bundled copy.
 - **USB** — Save [ps4-uefi.bin](https://github.com/NarYuki/PS4-EDK2/releases/latest/download/ps4-uefi.bin) as `4edk2/ps4-uefi.bin` on a USB drive, then select **Update from USB**.
 

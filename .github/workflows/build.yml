@@ -196,7 +196,7 @@ jobs:
         run: |
           rm -rf out && mkdir -p out
           cp payload/linux/payloads/ps4-uefi.bin out/
-          cp 4edk2/*.pkg 4edk2/build/42edk2.self out/
+          cp 4edk2/*.pkg out/
           if [[ "$PKG_ONLY" != true ]]; then cp phase4/build/bzImage out/phase4-bzImage; fi
           tag=v0.0.0-dev
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
@@ -248,11 +248,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd out
-          sha256sum 42edk2-update*.txt 42edk2-app-v1.bin 42edk2.self *.pkg ps4-uefi.bin > SHA256SUMS
+          sha256sum 42edk2-update*.txt 42edk2-app-v2.bin *.pkg ps4-uefi.bin > SHA256SUMS
           gh release create "update-test-$GITHUB_RUN_NUMBER" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "$RELEASE_TITLE" \
             --notes-file ../docs/release-notes/update-test-1.md \
-            42edk2-update*.txt 42edk2-app-v1.bin 42edk2.self *.pkg ps4-uefi.bin SHA256SUMS
+            42edk2-update*.txt 42edk2-app-v2.bin *.pkg ps4-uefi.bin SHA256SUMS
 
   gpu:
     # also in every release (a v* tag): the GPU driver belongs in the driver packages

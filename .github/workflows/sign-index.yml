@@ -1,4 +1,4 @@
-# Sign 42edk2-app-v1.bin (the 42EDK II update index) for a draft release whose other files are already attached.
+# Sign 42edk2-app-v2.bin (the 42EDK II update index) for a draft release whose other files are already attached.
 # Manual only, on a GitHub-hosted runner (a fresh VM each run): the release key (MANAGER_ED25519_PEM) is used inside this job and
 # never written anywhere but a file in RUNNER_TEMP that is deleted at the end.
 name: sign-index
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Draft release tag whose 42edk2-update-v2.txt and 42edk2.self are signed (e.g. v1.0.1)
+        description: Draft release tag whose 42edk2-update-v2.txt is signed (e.g. v1.0.1)
         required: true
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
           key="$RUNNER_TEMP/app-$GITHUB_RUN_ID.pem"
           trap 'rm -rf "$out" "$key"' EXIT
           mkdir -p "$out"
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$out" -p 42edk2-update-v2.txt -p 42edk2.self -p ps4-uefi.bin -p '*.pkg'
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$out" -p 42edk2-update-v2.txt -p ps4-uefi.bin -p '*.pkg'
           umask 077
           printf '%s\n' "$RELEASE_KEY" > "$key"
           python3 4edk2/tools/app_index.py sign "$key" "$out" stable
@@ -39,12 +39,12 @@ jobs:
           python3 - "$out" <<'EOF'
           import hashlib, pathlib, sys
           root = pathlib.Path(sys.argv[1])
-          text = (root / '42edk2-app-v1.bin').read_bytes()[64:].decode()
+          text = (root / '42edk2-app-v2.bin').read_bytes()[64:].decode()
           f = text.split('\n')[0].split()
           fw = (root / 'ps4-uefi.bin').read_bytes()
-          app = (root / '42edk2.self').read_bytes()
+          app = next(root.glob('*.pkg')).read_bytes()
           assert f[3] == str(len(fw)) and f[4] == hashlib.sha256(fw).hexdigest(), 'firmware mismatch'
           assert f[5] == str(len(app)) and f[6] == hashlib.sha256(app).hexdigest(), 'app mismatch'
           print(text)
           EOF
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$out/42edk2-app-v1.bin" --clobber
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$out/42edk2-app-v2.bin" --clobber

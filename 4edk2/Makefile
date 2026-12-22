@@ -26,7 +26,7 @@ LDFLAGS     := -m elf_x86_64 -pie --script $(TOOLCHAIN)/link.x --eh-frame-hdr -L
 OBJS        := $(INTDIR)/manager.o $(addprefix $(INTDIR)/ed-,fe.o ge.o sc.o sha512.o verify.o) $(INTDIR)/app.o $(INTDIR)/core_common.o $(INTDIR)/core_orbis.o $(INTDIR)/update.o $(INTDIR)/sha256.o $(INTDIR)/ui.o $(INTDIR)/gfx.o
 HEADERS     := $(wildcard src/*/*.h)
 
-all: $(CONTENT_ID).pkg $(INTDIR)/42edk2.self
+all: $(CONTENT_ID).pkg
 
 $(CONTENT_ID).pkg: pkg.gp4
 	$(BIN)/PkgTool.Core pkg_build $< .
@@ -50,14 +50,6 @@ sce_sys/param.sfo: Makefile
 eboot.bin: $(INTDIR)/main.o $(OBJS)
 	ld.lld $^ -o $(INTDIR)/4edk2.elf $(LDFLAGS)
 	$(BIN)/create-fself -in=$(INTDIR)/4edk2.elf -out=$(INTDIR)/4edk2.oelf --eboot "eboot.bin" --paid 0x3800000000000011
-
-$(INTDIR)/42edk2.self: $(INTDIR)/updated.o $(OBJS)
-	ld.lld $^ -o $(INTDIR)/manager.elf $(LDFLAGS)
-	$(BIN)/create-fself -in=$(INTDIR)/manager.elf -out=$(INTDIR)/manager.oelf --eboot "$@" --paid 0x3800000000000011
-
-$(INTDIR)/updated.o: src/main.cpp $(HEADERS)
-	@mkdir -p $(INTDIR)
-	clang++ $(CXXFLAGS) -DUPDATED_MANAGER=1 -o $@ $<
 
 $(INTDIR)/ed-%.o: src/vendor/ed25519/%.c
 	@mkdir -p $(INTDIR)
