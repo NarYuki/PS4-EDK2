@@ -1,6 +1,5 @@
 name: Problem or hardware report
 description: Something does not work, or you tried PS4-EDK2 and want to tell us how far it got. / 不具合・動作報告
-labels: [hardware-report]
 body:
   - type: markdown
     attributes:
