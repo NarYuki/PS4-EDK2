@@ -132,6 +132,7 @@ public:
   int         tone;               // 0 primary, 1 secondary, 2 tertiary, 3 accent, 4 ok, 5 error
   bool        wrap;
   float       topPad = 0;
+  float       wrapW = -1;         // the width "lines" are for
   std::vector<std::string> lines;
 };
 
@@ -267,6 +268,7 @@ class Overlay : public Widget {
 public:
   virtual void Back () = 0;
   virtual void Layout (float sw, float sh) = 0;
+  virtual bool Covers () const { return false; }              // fills the display: nothing below is drawn
   virtual class ScrollView *Scroller () { return nullptr; }   // the part that scrolls, if any
   Anim         openA;
   Widget      *restore = nullptr;    // focus when closed

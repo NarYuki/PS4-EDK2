@@ -198,7 +198,11 @@ static void DoNet() { BeginCheck(Firmware); }
 class NoteRow : public Widget {
 public:
   NoteRow (const std::string &t, int n) : text(t) { focusable = true; id = "note." + std::to_string(n); }
-  float Measure (float w) override { Wrap(text, BODY, w - 56, lines); return 32 + lines.size() * LineH(BODY); }
+  float Measure (float w) override
+  {
+    if (w != wrapW) { Wrap(text, BODY, w - 56, lines); wrapW = w; }     // laid out every frame: wrap once
+    return 32 + lines.size() * LineH(BODY);
+  }
   void Draw (Canvas &c) override
   {
     float a = focusA.v;
@@ -209,6 +213,7 @@ public:
     for (auto &l : lines) { Text(c, sr.x + 28, y, l, BODY, th.text); y += LineH(BODY); }
   }
   std::string text;
+  float       wrapW = -1;
   std::vector<std::string> lines;
 };
 
@@ -251,6 +256,7 @@ public:
     Add(main); Add(later); Add(notes);
   }
 
+  bool        Covers () const override { return true; }
   ScrollView *Scroller () override { return notes; }
 
   void Layout (float sw, float sh) override
@@ -270,9 +276,6 @@ public:
 
   void Draw (Canvas &c) override
   {
-    const float keep = c.alpha;
-    c.alpha = keep * openA.v;
-    c.FillRect(0, 0, (float)c.w, (float)c.h, WithA(th.base, 1));
     const float x = left.x;
     float y = left.y;
     Text(c, x, y, T(S_AVAILABLE), STRONG, th.accent);
@@ -305,7 +308,6 @@ public:
     c.FillRect(left.x + left.w + 35, left.y, 1.5f, left.h, th.divider);
     Text(c, notes->sr.x, left.y, T(S_NOTES), TITLE, th.text);
     Widget::Draw(c);
-    c.alpha = keep;
   }
 
   void Back () override
@@ -359,6 +361,7 @@ static void Offer(bool app)
 {
   updateView = new UpdateView(app);
   gRoot->Push(updateView);
+  updateView->openA.Snap(1);                // no fade: that would draw two full screens per frame
 }
 
 static void UpdatePrompts(float dt)

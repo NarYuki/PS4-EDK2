@@ -69,6 +69,7 @@ public:
   float Ascent (int px);
   float LineHeight (int px);
   float Measure (const char *utf8, int px);
+  float Advance (uint32_t cp, int px) { return Get(cp, px).adv; }
   // Draws at (x, top); returns the advance.
   float Draw (Canvas &c, float x, float top, const char *utf8, int px, Col col);
   // One glyph with its em box (px high) centred on (cx, cy): icon fonts.

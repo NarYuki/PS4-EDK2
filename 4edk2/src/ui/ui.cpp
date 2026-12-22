@@ -79,38 +79,41 @@ float Text (Canvas &c, float x, float y, const std::string &t, Style s, Col col,
   return f.Draw(c, x, y, t.c_str(), Px(s), col);
 }
 
+// One pass: the width of the line grows by each character's advance (Font::Measure is their sum).
 void Wrap (const std::string &t, Style s, float w, std::vector<std::string> &out)
 {
   out.clear();
   Font       &f = FontOf(s);
-  std::string line;
-  size_t      lastSpace = std::string::npos;
-  const char *p = t.c_str();
+  const int   px = Px(s);
+  const char *line = t.c_str(), *p = line, *space = nullptr;   // the line being filled, its last space
+  float       width = 0, afterSpace = 0;                       // of the line; of what follows the space
+  auto        emit = [&](const char *end) { out.push_back(std::string(line, end - line)); };
   while (*p) {
     const char *q = p;
     uint32_t    cp = Utf8Next(q);
-    if (cp == '\n') { out.push_back(line); line.clear(); lastSpace = std::string::npos; p = q; continue; }
-    std::string next = line + std::string(p, q - p);
-    if (!line.empty() && f.Measure(next.c_str(), Px(s)) > w) {
-      if (cp == ' ') { out.push_back(line); line.clear(); lastSpace = std::string::npos; p = q; continue; }
-      bool cjk = cp >= 0x2e80;
-      if (!cjk && lastSpace != std::string::npos) {
-        out.push_back(line.substr(0, lastSpace));
-        line = line.substr(lastSpace + 1);
+    if (cp == '\n') { emit(p); line = p = q; space = nullptr; width = 0; continue; }
+    float adv = f.Advance(cp, px);
+    if (p != line && width + adv > w) {
+      if (cp == ' ') { emit(p); line = p = q; space = nullptr; width = 0; continue; }
+      if (cp < 0x2e80 && space) {
+        emit(space);
+        line = space + 1;
+        width = afterSpace;
       } else {
         // keep closing punctuation on the line (kinsoku, minimal)
-        if (cp == 0x3001 || cp == 0x3002 || cp == 0xff09 || cp == 0x300d) { line = next; p = q; continue; }
-        out.push_back(line);
-        line.clear();
+        if (cp == 0x3001 || cp == 0x3002 || cp == 0xff09 || cp == 0x300d) { width += adv; afterSpace += adv; p = q; continue; }
+        emit(p);
+        line = p;
+        width = 0;
       }
-      lastSpace = std::string::npos;
+      space = nullptr;
       continue;
     }
-    if (cp == ' ') lastSpace = line.size();
-    line = next;
+    if (cp == ' ') { space = p; afterSpace = 0; } else afterSpace += adv;
+    width += adv;
     p = q;
   }
-  if (!line.empty() || out.empty()) out.push_back(line);
+  if (p != line || out.empty()) emit(p);
 }
 
 // ---------------------------------------------------------------- icons
@@ -544,8 +547,8 @@ static Col Tone (int tone)
 
 float Label::Measure (float w)
 {
-  if (wrap) Wrap(text, style, w, lines);
-  else lines.assign(1, text);
+  if (!wrap) lines.assign(1, text);
+  else if (w != wrapW) { Wrap(text, style, w, lines); wrapW = w; }
   return topPad + lines.size() * LineH(style);
 }
 
@@ -1477,14 +1480,20 @@ void Root::Render (Canvas &c)
 {
   if (!gBgOk || gBgDark != th.dark || gBg.size() != (size_t)c.w * c.h) BuildBackground(c.w, c.h);
   Layout();                         // long jobs render without an Update in between
-  memcpy(c.px, gBg.data(), gBg.size() * 4);
+  memcpy(c.px, gBg.data(), gBg.size() * 4);     // also the background of a covering overlay
   c.ResetClip();
   c.alpha = 1;
-  DrawHeader(c);
-  DrawInfo(c);
-  if (!pages.empty() && pages[cur].view) pages[cur].view->Draw(c);
-  DrawFooter(c);
-  for (Overlay *o : overlays) o->Draw(c);
+  size_t first = 0;
+  bool   covered = false;
+  for (size_t i = 0; i < overlays.size(); i++)
+    if (overlays[i]->Covers() && overlays[i]->openA.v >= 1) { first = i; covered = true; }
+  if (!covered) {
+    DrawHeader(c);
+    DrawInfo(c);
+    if (!pages.empty() && pages[cur].view) pages[cur].view->Draw(c);
+    DrawFooter(c);
+  }
+  for (size_t i = first; i < overlays.size(); i++) overlays[i]->Draw(c);
   if (mouseSeen) {
     float x = (float)mouseX, y = (float)mouseY;
     c.Triangle(x - 1.5f, y - 2.5f, x - 1.5f, y + 29, x + 22, y + 21, Rgb(0x000000));
