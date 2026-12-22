@@ -55,7 +55,7 @@ Based on user reports up to v1.0.4. Most reports were made with v1.0.3 or earlie
 | PS4 Fat CUH-10xx/11xx | Works (HDMI and USB since v1.0.4) | Not possible where the CPU reports no AMD-V (seen on a CUH-1108) | Not yet: pending a test ([#33](https://github.com/NarYuki/PS4-EDK2/pull/33)) | [#29](https://github.com/NarYuki/PS4-EDK2/pull/29), [#34](https://github.com/NarYuki/PS4-EDK2/pull/34) |
 | PS4 Pro CUH-7xxx | Reaches UEFI and Windows Setup | Windows Setup stops or loses USB; v1.0.4 has fixes, untested | No driver for the Pro GPU | [#32](https://github.com/NarYuki/PS4-EDK2/issues/32), [#35](https://github.com/NarYuki/PS4-EDK2/issues/35) |
 
-If your console behaves differently, please [submit a hardware report](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml) with the CUH model number, system software version, the last screen you reached and `/data/4edk2/uefi-log.txt` from 42EDK II 1.04.
+If your console behaves differently, please [submit a hardware report](https://github.com/NarYuki/PS4-EDK2/issues/new/choose) with the CUH model number, system software version, the last screen you reached and `/data/4edk2/uefi-log.txt` from 42EDK II 1.04.
 
 ## Hardware support
 
@@ -79,6 +79,7 @@ If your console behaves differently, please [submit a hardware report](https://g
 
 See the [build guide](docs/build.md) for the repository layout and Linux build instructions.
 [Third-party notices](THIRD-PARTY.md) list the licenses for the firmware, boot payload and drivers.
+To report a problem or send a change, see [Contributing](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
 
 ## Credits
 

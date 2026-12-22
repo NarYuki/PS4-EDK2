@@ -1,10 +1,22 @@
-name: Hardware test report
-description: Tried PS4-EDK2 on your console? Tell us how far it got (Phat / Pro reports especially welcome).
+name: Problem or hardware report
+description: Something does not work, or you tried PS4-EDK2 and want to tell us how far it got. / 不具合・動作報告
 labels: [hardware-report]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look for an open issue with the same problem on the same model first, and add your log there.
+        You can write in English, Japanese or Chinese. / 日本語でも書けます。
   - type: input
     id: model
     attributes: {label: Model, description: "CUH-xxxx (on the label under the console)", placeholder: CUH-7216B}
+    validations: {required: true}
+  - type: dropdown
+    id: southbridge
+    attributes:
+      label: Southbridge
+      description: Shown on the colour screen at the start ("porting info") and in uefi-log.txt.
+      options: [I do not know, Aeolia, Belize, Belize 2, Baikal]
     validations: {required: true}
   - type: input
     id: fw
@@ -12,7 +24,8 @@ body:
     validations: {required: true}
   - type: input
     id: release
-    attributes: {label: PS4-EDK2 release, placeholder: v1.0.0}
+    attributes: {label: PS4-EDK2 release, description: "The firmware's version: 42EDK II can be newer than the firmware it starts.", placeholder: v1.0.4}
+    validations: {required: true}
   - type: dropdown
     id: stage
     attributes:
@@ -20,6 +33,7 @@ body:
       options:
         - 42EDK II does not start
         - Boot sent, black screen / back to Orbis
+        - Porting info (colour screen), then nothing
         - UEFI logo shown
         - Setup / UEFI Shell works
         - Windows setup starts
@@ -27,4 +41,19 @@ body:
     validations: {required: true}
   - type: textarea
     id: details
-    attributes: {label: Details, description: "What worked, what did not. Photos of the screen or a UART log help a lot."}
+    attributes: {label: Details, description: "What did you do, what did you expect, what happened? Photos of the screen help."}
+    validations: {required: true}
+  - type: textarea
+    id: usb
+    attributes: {label: Windows USB stick, description: "If it is about Windows Setup: Windows version, the tool that made the stick, and FAT32 or NTFS."}
+  - type: textarea
+    id: log
+    attributes:
+      label: Boot log
+      description: "Open 42EDK II once after the failed start, then drop /data/4edk2/uefi-log.txt here (also written to a USB stick as 4edk2-uefi-log.txt)."
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I tried the latest release.

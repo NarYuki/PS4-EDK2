@@ -5,15 +5,10 @@ name: build
 # GitHub release; 42EDK II's "Update from network" downloads ps4-uefi.bin from
 # releases/latest/download/.
 
+# Started by hand only (firmware.yml, on GitHub's own machines, makes the releases).
 # No pull_request trigger on purpose: the jobs run on our self-hosted runners, and on a
 # public repository a fork's pull request would run its code on those machines.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
   workflow_dispatch:
     inputs:
       gpu_kernel_only:
@@ -42,7 +37,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -50,7 +45,10 @@ concurrency:
 
 env:
   EDK2_TAG: edk2-stable202611
+  EDK2_COMMIT: 556dcfb466e9f05affeaff881d738807f8156d3c   # what EDK2_TAG must be
   OO_TAG: v0.5.4
+  OO_SHA256: 3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526
+  SSL11_SHA256: 09ee28588a1fb5613ddc6c26a992d5a76931b3cf22c022930da413a5e580599e
 
 jobs:
   scope:
@@ -58,7 +56,7 @@ jobs:
     outputs:
       pkg: ${{ steps.select.outputs.pkg }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event_name == 'push' && github.ref_type == 'branch'
         with:
           fetch-depth: 2
@@ -84,9 +82,12 @@ jobs:
     env:
       PKG_ONLY: ${{ needs.scope.outputs.pkg }}
       REPEAT_UPDATE: ${{ inputs.repeat_update && github.ref_type == 'branch' && '1' || '0' }}
+    environment: ${{ github.ref_type == 'tag' && 'release' || '' }}
+    permissions:
+      contents: write
     runs-on: [self-hosted, Linux]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: ${{ needs.scope.outputs.pkg == 'true' && 'false' || 'recursive' }}
           clean: true
@@ -102,6 +103,7 @@ jobs:
           rm -rf edk2
           git clone --depth 1 -b "$EDK2_TAG" https://github.com/tianocore/edk2.git edk2
           cd edk2
+          test "$(git rev-parse HEAD)" = "$EDK2_COMMIT"
           git submodule update --init --depth 1
           git apply ../patches/edk2/ps4-edk2.patch
           make -C BaseTools -j"$(nproc)"
@@ -151,12 +153,14 @@ jobs:
         run: |
           rm -rf tools/oo ssl ssl.deb
           mkdir -p tools/oo/OpenOrbis tools/oo/ssl11
-          curl -fsSL "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/$OO_TAG/toolchain-llvm-18.tar.gz" \
-            | tar -xz -C tools/oo/OpenOrbis
+          curl -fsSL -o "$RUNNER_TEMP/oo.tgz" "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/$OO_TAG/toolchain-llvm-18.tar.gz"
+          echo "$OO_SHA256  $RUNNER_TEMP/oo.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oo.tgz" -C tools/oo/OpenOrbis
           TC=$(dirname "$(find tools/oo/OpenOrbis -type f -name link.x | head -1)")
           echo "OO_TOOLCHAIN=$(realpath "$TC")" >> "$GITHUB_ENV"
           # PkgTool.Core needs OpenSSL 1.1
           curl -fsSL -o ssl.deb http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
+          echo "$SSL11_SHA256  "ssl.deb | sha256sum -c -
           dpkg-deb -x ssl.deb ssl && cp ssl/usr/lib/x86_64-linux-gnu/lib*.so.1.1 tools/oo/ssl11/
 
       - name: Select application verification key
@@ -258,13 +262,13 @@ jobs:
 
   gpu:
     # also in every release (a v* tag): the GPU driver belongs in the driver packages
-    if: inputs.gpu_only || inputs.gpu_kernel_only || (github.event_name == 'push' && github.ref_type == 'tag')
+    if: inputs.gpu_only || inputs.gpu_kernel_only || github.ref_type == 'tag'
     runs-on: [self-hosted, Linux]
     permissions:
       # the package goes to the Windows job through a draft release (see "Hand over")
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build GPU kernel driver
         if: inputs.gpu_kernel_only
         working-directory: windows/ps4gpu
@@ -302,7 +306,7 @@ jobs:
     if: >-
       always() && !cancelled() && needs.scope.result == 'success' &&
       inputs.gpu_kernel_only != true && inputs.dashboard_only != true && needs.scope.outputs.pkg != 'true' &&
-      ((needs.gpu.result == 'success') || (!(inputs.gpu_only || (github.event_name == 'push' && github.ref_type == 'tag')) && needs.gpu.result == 'skipped'))
+      ((needs.gpu.result == 'success') || (!(inputs.gpu_only || github.ref_type == 'tag') && needs.gpu.result == 'skipped'))
     # Kernel drivers for Windows on the PS4, built and signed on a GitHub-hosted Windows runner: a fresh VM for
     # every run, so what gets signed was built in a clean machine (clang-cl + lld-link against the WDK / SDK
     # NuGet packages; the scripts are the same as on Linux).
@@ -312,6 +316,7 @@ jobs:
     # Only the signing certificate's PFX is a secret here.  The PK, KEK and driver root CA keys never come to CI:
     # SiPolicy.p7b is signed offline and committed as tools/cks/SiPolicy.p7b.
     # ps4gpu uses a separate Linux build with Mesa, DXVK and vkd3d-proton.
+    environment: ${{ (github.ref_type == 'tag' || inputs.cks) && 'release' || '' }}
     runs-on: [self-hosted, Windows]
     env:
       WDK_VER: 10.0.26100.6584
@@ -320,9 +325,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/wdk
           key: wdk-${{ env.WDK_VER }}
@@ -373,6 +378,8 @@ jobs:
           mkdir -p fw
           curl -fsSL -o fw/sd8897_uapsta.bin https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/mrvl/sd8897_uapsta.bin
           curl -fsSL -o fw/LICENCE.Marvell https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/LICENSES/LICENCE.Marvell
+          printf '%s\n' 'c366b003c8dbc07605fc6f8d1344f560c981afa2af38913a16c7525dc78f61a3  fw/sd8897_uapsta.bin' \
+            '2d6062d63b91eb750bf741498691604f75184b9fee97608ec537cd09bd6a42b4  fw/LICENCE.Marvell' | sha256sum -c -
           # Windows' file system ignores case, so no header needs linking; ps4wlan's fixcase.sh still has to make
           # out/kmdf (the copy of wdfdevice.h that clang accepts)
           windows/ps4gbe/build.sh
@@ -383,7 +390,7 @@ jobs:
           windows/ps4cks/build.sh
 
       - name: Take over the GPU package
-        if: (inputs.gpu_only || (github.event_name == 'push' && github.ref_type == 'tag'))
+        if: (inputs.gpu_only || github.ref_type == 'tag')
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -412,7 +419,7 @@ jobs:
 
       - name: Package
         env:
-          WITH_GPU: ${{ (inputs.gpu_only || (github.event_name == 'push' && github.ref_type == 'tag')) && '1' || '' }}
+          WITH_GPU: ${{ (inputs.gpu_only || github.ref_type == 'tag') && '1' || '' }}
         shell: powershell -NoProfile -ExecutionPolicy Bypass -File {0}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -515,7 +522,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Windows cross compiler
         run: |
           packages="gcc-mingw-w64-x86-64 llvm clang python3-pefile"
@@ -543,9 +550,11 @@ jobs:
       always() && !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
       needs.build.result == 'success' && needs.windows-drivers.result == 'success' && needs.dashboard.result == 'success'
     needs: [build, windows-drivers, dashboard]
+    permissions:
+      contents: write
     runs-on: [self-hosted, Linux]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           clean: true
       - name: Release
@@ -563,6 +572,8 @@ jobs:
   release-windows:
     if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     needs: [release]
+    permissions:
+      contents: write
     runs-on: [self-hosted, Windows]
     steps:
       - name: Attach the Windows packages

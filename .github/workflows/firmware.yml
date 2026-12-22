@@ -15,14 +15,17 @@ permissions:
 
 env:
   EDK2_TAG: edk2-stable202611
+  EDK2_COMMIT: 556dcfb466e9f05affeaff881d738807f8156d3c   # what EDK2_TAG must be
   OO_TAG: v0.5.4
+  OO_SHA256: 3c7cd5bb593ca74fa1c13fd59f3938dc0fc07985167f7275063019e63abe4526
+  SSL11_SHA256: 09ee28588a1fb5613ddc6c26a992d5a76931b3cf22c022930da413a5e580599e
 
 jobs:
   firmware:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: recursive
 
@@ -33,23 +36,24 @@ jobs:
 
       - name: Restore EDK2 source and BaseTools
         id: edk2
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: edk2
-          key: edk2-${{ env.EDK2_TAG }}-${{ hashFiles('patches/edk2/**') }}
+          key: edk2-${{ env.EDK2_COMMIT }}-${{ hashFiles('patches/edk2/**') }}
 
       - name: EDK2 source and BaseTools
         if: steps.edk2.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 -b "$EDK2_TAG" https://github.com/tianocore/edk2.git edk2
           cd edk2
+          test "$(git rev-parse HEAD)" = "$EDK2_COMMIT"
           git submodule update --init --depth 1
           git apply ../patches/edk2/ps4-edk2.patch
           make -C BaseTools -j"$(nproc)"
 
       - name: Save EDK2 source and BaseTools
         if: steps.edk2.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: edk2
           key: ${{ steps.edk2.outputs.cache-primary-key }}
@@ -89,7 +93,7 @@ jobs:
         if: always()
         run: rm -rf Ps4Pkg/TpmCa/private
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: firmware-${{ inputs.version || github.sha }}
           path: out/
@@ -102,9 +106,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: firmware-${{ inputs.version || github.sha }}
           path: fw
@@ -116,46 +120,37 @@ jobs:
 
       - name: Restore OpenOrbis toolchain
         id: oo
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: tools/oo
-          key: oo-${{ env.OO_TAG }}-ssl11
+          key: oo-${{ env.OO_SHA256 }}-ssl11
 
       - name: OpenOrbis toolchain
         if: steps.oo.outputs.cache-hit != 'true'
         run: |
           rm -rf tools/oo && mkdir -p tools/oo/OpenOrbis tools/oo/ssl11
-          curl -fsSL "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/$OO_TAG/toolchain-llvm-18.tar.gz" \
-            | tar -xz -C tools/oo/OpenOrbis
+          curl -fsSL -o "$RUNNER_TEMP/oo.tgz" "https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/download/$OO_TAG/toolchain-llvm-18.tar.gz"
+          echo "$OO_SHA256  $RUNNER_TEMP/oo.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/oo.tgz" -C tools/oo/OpenOrbis
           # PkgTool.Core needs OpenSSL 1.1
           curl -fsSL -o "$RUNNER_TEMP/ssl.deb" http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb
+          echo "$SSL11_SHA256  ""$RUNNER_TEMP/ssl.deb" | sha256sum -c -
           dpkg-deb -x "$RUNNER_TEMP/ssl.deb" "$RUNNER_TEMP/ssl" && cp "$RUNNER_TEMP"/ssl/usr/lib/x86_64-linux-gnu/lib*.so.1.1 tools/oo/ssl11/
 
       - name: Save OpenOrbis toolchain
         if: steps.oo.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: tools/oo
           key: ${{ steps.oo.outputs.cache-primary-key }}
 
       - name: Application verification key
-        env:
-          VERSION: ${{ inputs.version }}
-          RELEASE_KEY: ${{ inputs.version && secrets.MANAGER_ED25519_PEM || '' }}
         run: |
+          # only the public half is needed to build; the private one is used by sign-index.yml alone
           TC=$(dirname "$(find tools/oo/OpenOrbis -type f -name link.x | head -1)")
           echo "OO_TOOLCHAIN=$(realpath "$TC")" >> "$GITHUB_ENV"
           mkdir -p 4edk2/build
-          umask 077
-          if [ -n "$VERSION" ]; then
-            test -n "$RELEASE_KEY" || { echo "Missing MANAGER_ED25519_PEM"; exit 1; }
-            printf '%s\n' "$RELEASE_KEY" | openssl pkey -pubout -outform DER > 4edk2/build/public.der
-            python3 4edk2/tools/app_index.py header 4edk2/build/public.der 4edk2/build/release_key.h
-          else
-            openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/app.pem"
-            python3 4edk2/tools/app_index.py public "$RUNNER_TEMP/app.pem" 4edk2/build/release_key.h
-            rm -f "$RUNNER_TEMP/app.pem"
-          fi
+          python3 4edk2/tools/app_index.py header 4edk2/keys/release.pub.der 4edk2/build/release_key.h
 
       - name: 42EDK II package
         env:
@@ -177,7 +172,7 @@ jobs:
           echo "$ver" > out/APP_VER
           cd out && sha256sum * | tee SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-${{ inputs.version || github.sha }}
           path: out/

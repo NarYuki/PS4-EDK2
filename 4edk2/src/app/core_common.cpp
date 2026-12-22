@@ -28,8 +28,8 @@ const char *kPkgDir   = CORE_ROOT "/data/pkg";
 const char *kLogFile  = CORE_ROOT "/data/4edk2/log.txt";
 const char *kFiles[NFILES] = { "ps4-uefi.bin", "phase4.bin" };
 const char *kUpdateUrl = "https://github.com/NarYuki/PS4-EDK2/releases/latest/download/";
-// A prerelease that only holds the signed index of the newest beta (sign-index.yml, channel "beta")
-const char *kBetaUrl   = "https://github.com/NarYuki/PS4-EDK2/releases/download/beta/";
+// The signed index of the newest beta: one file on a branch of its own (sign-index.yml, channel "beta")
+const char *kBetaUrl   = "https://raw.githubusercontent.com/NarYuki/PS4-EDK2/update-channel/";
 
 const char *PayloadPath ()
 {

@@ -20,9 +20,10 @@ permissions:
 
 jobs:
   sign:
+    environment: release   # waits for approval: the only job that uses the release key
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Sign the index
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,6 +42,9 @@ jobs:
           printf '%s\n' "$RELEASE_KEY" > "$key"
           python3 4edk2/tools/app_index.py sign "$key" "$out" "$CHANNEL"
           rm -f "$key"
+          # the apps in the field check against the committed public key: the signature must fit it
+          mkdir -p "$RUNNER_TEMP/pub" && python3 4edk2/tools/app_index.py header 4edk2/keys/release.pub.der "$RUNNER_TEMP/pub/release_key.h"
+          KEY_DIR="$RUNNER_TEMP/pub" bash 4edk2/tests/manager.sh "$out" "$CHANNEL"
           # the index must name the files of this release
           python3 - "$out" <<'EOF'
           import hashlib, pathlib, sys
@@ -54,11 +58,14 @@ jobs:
           print(text)
           EOF
           if [ "$CHANNEL" = beta ]; then
-            # the beta release holds nothing but this index; the files stay with their own release
             test "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = false
-            gh release view beta -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-              gh release create beta -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-                --title "42EDK II beta channel" --notes "Update index for 42EDK II's **Beta updates** setting. Nothing here needs to be downloaded by hand."
-            TAG=beta
+            # one file on a branch of its own, without history (42EDK II: kBetaUrl)
+            api() { gh api "repos/$GITHUB_REPOSITORY/$1" "${@:2}"; }
+            blob=$(base64 -w0 "$out/42edk2-app-v2.bin" | jq -Rs '{content: ., encoding: "base64"}' | api git/blobs --input - -q .sha)
+            tree=$(jq -n --arg b "$blob" '{tree: [{path: "42edk2-app-v2.bin", mode: "100644", type: "blob", sha: $b}]}' | api git/trees --input - -q .sha)
+            commit=$(api git/commits -f message="Beta: $TAG" -f tree="$tree" -q .sha)
+            api git/refs/heads/update-channel -X PATCH -f sha="$commit" -F force=true >/dev/null 2>&1 ||
+              api git/refs -f ref=refs/heads/update-channel -f sha="$commit" >/dev/null
+          else
+            gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$out/42edk2-app-v2.bin" --clobber
           fi
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$out/42edk2-app-v2.bin" --clobber

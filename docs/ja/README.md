@@ -52,7 +52,7 @@ v1.0.4 までに届いた報告をもとにしています。報告の多くは 
 | PS4 初期型 CUH-10xx/11xx | 動作（HDMI と USB は v1.0.4 から） | CPU が AMD-V なしと報告する機種では不可（CUH-1108 で確認） | 未対応：テスト待ち（[#33](https://github.com/NarYuki/PS4-EDK2/pull/33)） | [#29](https://github.com/NarYuki/PS4-EDK2/pull/29)、[#34](https://github.com/NarYuki/PS4-EDK2/pull/34) |
 | PS4 Pro CUH-7xxx | UEFI と Windows セットアップまで到達 | セットアップが止まる、USB が切れる。v1.0.4 で修正済み・未検証 | Pro の GPU 用ドライバなし | [#32](https://github.com/NarYuki/PS4-EDK2/issues/32)、[#35](https://github.com/NarYuki/PS4-EDK2/issues/35) |
 
-動作が異なる場合は、型番（CUH-xxxx）、システムソフトウェアのバージョン、最後に表示された画面、42EDK II 1.04 が書き出す `/data/4edk2/uefi-log.txt` を添えて、[動作報告フォーム](https://github.com/NarYuki/PS4-EDK2/issues/new?template=hardware-report.yml)からお知らせください。
+動作が異なる場合は、型番（CUH-xxxx）、システムソフトウェアのバージョン、最後に表示された画面、42EDK II 1.04 が書き出す `/data/4edk2/uefi-log.txt` を添えて、[動作報告フォーム](https://github.com/NarYuki/PS4-EDK2/issues/new/choose)からお知らせください。
 
 ## 対応機能
 
@@ -76,3 +76,4 @@ v1.0.4 までに届いた報告をもとにしています。報告の多くは 
 
 [ビルドガイド（英語）](../build.md)にリポジトリの構成と Linux でのビルド手順をまとめています。
 各コンポーネントの[ライセンス](../../THIRD-PARTY.md)と[クレジット](../../README.md#credits)もご覧ください。
+不具合の報告や変更の提案は[参加方法（英語）](../../CONTRIBUTING.md)を、脆弱性の報告は[非公開の窓口（英語）](../../SECURITY.md)をご利用ください。

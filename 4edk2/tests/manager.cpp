@@ -4,6 +4,9 @@
 #include <iterator>
 #include <sys/stat.h>
 using namespace core;
+#ifndef BETA_INDEX
+#define BETA_INDEX 0
+#endif
 namespace core { const char *kAppDir = "app", *kPkgDir = "pkg"; }
 static bool Exists(const std::string &p) { return std::ifstream(p).good(); }
 static void Touch(const std::string &p) { std::ofstream(p) << "x"; }
@@ -12,17 +15,17 @@ int main(int, char **argv)
   std::ifstream file(argv[1], std::ios::binary);
   std::string index((std::istreambuf_iterator<char>(file)), {});
   Release r;
-  assert(ParseSignedIndex(index, r));
-  { Release b; assert(!ParseSignedIndex(index, b, true)); }   // a stable index is not a beta one
+  assert(ParseSignedIndex(index, r, BETA_INDEX));
+  { Release b; assert(!ParseSignedIndex(index, b, !BETA_INDEX)); }   // the two channels do not mix
   assert(Matches(argv[2], r.package));
   for (size_t i : {size_t(0), size_t(64), index.size()-1}) {
     auto bad = index;
     bad[i] ^= 1;
     Release x;
-    assert(!ParseSignedIndex(bad, x));
+    assert(!ParseSignedIndex(bad, x, BETA_INDEX));
   }
   Release x;
-  assert(!ParseSignedIndex(index.substr(1), x));
+  assert(!ParseSignedIndex(index.substr(1), x, BETA_INDEX));
 
   Touch("temp");
   assert(!SavePackage("temp", r) && !Exists(PackagePath(r)));
