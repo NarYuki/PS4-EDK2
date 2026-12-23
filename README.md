@@ -9,9 +9,11 @@ The **42EDK II** app creates a virtual disk on the PS4’s internal drive and st
 Windows sees the disk image as an NVMe drive.
 
 > [!IMPORTANT]
-> **If you really want this to work on your console, please debug it on that console yourself and send the result as a pull request.**
-> We only have a PS4 Slim (CUH-2100A) to test on. For any other model, even with issues and logs, all we can do is write a fix based on guesses.
-> Clone the repository, [build it](docs/build.md), debug it on your own PS4, then open a [pull request](CONTRIBUTING.md) with what worked.
+> We are very grateful for every issue you send, and we will do everything we can with it.
+>
+> However, we only have a PS4 Slim (CUH-2100A) to test on. For any other model, even with issues and logs, all we can do is write a fix based on guesses.
+>
+> **If you really want this to work on your console, please clone the repository, [build it](docs/build.md), debug it on your own PS4, and send us what worked as a [pull request](CONTRIBUTING.md).**
 
 > [!WARNING]
 > Our drivers are incomplete and may introduce security vulnerabilities, expose your system to malware, or cause critical damage to the installed operating system.
