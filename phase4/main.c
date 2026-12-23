@@ -13,6 +13,7 @@
 #include "display.h"
 #include "../Ps4Pkg/Include/Ps4EarlyCon.h"
 #include "../Ps4Pkg/Include/Ps4BootLog.h"
+#include "../Ps4Pkg/Include/Ps4UartPace.h"
 #include "../Ps4Pkg/Include/Guid/Ps4WarmReset.h"
 #include "../Ps4Pkg/Include/Guid/Ps4HddKey.h"
 #include "../Ps4Pkg/Include/Guid/Ps4GpuFw.h"
@@ -123,13 +124,52 @@ static void pat_restore(void)
 }
 
 /* ---------------- UART ---------------- */
+/* Given up on for the rest of the boot when it is far slower than 115200 baud
+ * (Ps4UartPace.h).  The display bring-up was only ever seen working with the
+ * log's normal speed in between, so until the picture is up a UART that is off
+ * still costs the time a good one takes (uart_paced). */
+static PS4_UART_PACE uart_pace;
+static int uart_paced = 1;
+
+static uint64_t tsc(void)
+{
+	uint32_t lo, hi;
+	__asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+	return ((uint64_t)hi << 32) | lo;
+}
+
+static void delay_us(uint64_t us)
+{
+	uint64_t start = tsc();
+	while (tsc() - start < us * PS4_UART_TSC_US)
+		__asm__ volatile("pause");
+}
+
 static void uart_putc(char c)
 {
 	volatile uint32_t *u = (volatile uint32_t *)phase4_uart_base;
-	for (int i = 0; i < 1000000; i++)
-		if (u[5] & 0x20)
-			break;
+
+	if (!uart_pace.Off) {
+		Ps4UartWaitBegin(&uart_pace, tsc());
+		while (!(u[5] & 0x20))
+			if (Ps4UartStillBusy(&uart_pace, tsc()))
+				break;
+	}
+	if (uart_pace.Off) {
+		if (uart_paced)
+			delay_us(PS4_UART_BYTE_US);
+		return;
+	}
 	u[0] = (uint8_t)c;
+	uart_pace.Bytes++;
+}
+
+/* Between the steps of the display bring-up (display.c): with a slow UART the
+ * log used to leave the DP link and the HDMI bridge plenty of time here. */
+void ps4_display_settle(void)
+{
+	if (uart_pace.Off)
+		delay_us(500000);
 }
 
 /* Early console: everything printed before the display is up waits in
@@ -1021,6 +1061,7 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	int warm = magic == PS4_WARM_MAGIC;
 	setup_paging();
 	phase4_uart_base = ps4_uart_base();
+	uart_pace = (PS4_UART_PACE){ 0 };   /* judged again at the real address */
 	install_idt();
 	puts_("\n\n==== ps4-uefi phase4: UPL loader ====\n");
 	if (ps4_is_baikal())
@@ -1162,6 +1203,7 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 			kv("early display  = ", up);
 		}
 	}
+	uart_paced = 0;
 
 	if (!warm) {
 		PS4_EARLY_CON *con = (PS4_EARLY_CON *)PS4_EARLY_CON_PHYS;
@@ -1438,6 +1480,11 @@ void kmain(void *bp, uint64_t magic, uint64_t action)
 	dump_pstates();
 	quiesce_interrupts();
 	__asm__ volatile("wbinvd" ::: "memory");
+	if (uart_pace.Off) {
+		puts_("uart           = off, much slower than 115200 baud: the boot does not wait for it\n");
+		if (blog_ready)
+			((PS4_BOOT_LOG *)PS4_BOOT_LOG_PHYS)->UartOff = 1;   /* for every module of the UEFI */
+	}
 	puts_("jumping to Universal Payload...\n\n");
 	pat_restore();
 

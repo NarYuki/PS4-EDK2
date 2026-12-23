@@ -20,6 +20,7 @@
 **/
 
 #include "HvDisk.h"
+#include <Ps4UartPace.h>
 
 #define V_EXITCODE   0x070
 #define V_EXITINFO2  0x080
@@ -135,10 +136,21 @@ UartPutSync (
   IN CHAR8  C
   )
 {
+  STATIC PS4_UART_PACE  Pace;                    // too slow: not waited for again (Ps4UartPace.h)
+
+  if (Pace.Off != 0) {
+    return;
+  }
+
+  Ps4UartWaitBegin (&Pace, HvTsc ());
   while ((UartRd (5) & 0x20) == 0) {
+    if (Ps4UartStillBusy (&Pace, HvTsc ())) {
+      return;
+    }
   }
 
   UartWr (0, (UINT8)C);
+  Pace.Bytes++;
 }
 
 STATIC

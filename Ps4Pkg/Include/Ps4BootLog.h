@@ -24,7 +24,7 @@ typedef struct {
   unsigned int          Signature;
   unsigned int          Version;
   unsigned int          Size;        // bytes of text after this header
-  unsigned int          Reserved;
+  volatile unsigned int UartOff;     // 1: the UART is too slow to be waited for (Ps4UartPace.h), nobody uses it any more
   volatile unsigned long long Head;  // bytes ever written; text at Head % Size goes next
   unsigned long long    Reserved2;
 } PS4_BOOT_LOG;
@@ -77,7 +77,7 @@ Ps4BootLogInit (
   Log->Signature = 0;
   Log->Version   = PS4_BOOT_LOG_VERSION;
   Log->Size      = PS4_BOOT_LOG_BYTES - sizeof (PS4_BOOT_LOG);
-  Log->Reserved  = 0;
+  Log->UartOff   = 0;
   Log->Head      = 0;
   Log->Reserved2 = 0;
   Log->Signature = PS4_BOOT_LOG_SIGNATURE;

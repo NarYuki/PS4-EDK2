@@ -155,6 +155,7 @@ ps4_display_early (
   Con->VideoStartTsc = 0;
   DEBUG ((DEBUG_INFO, "early display: GPU mmio %lx, framebuffer cpu %lx mc %lx\n", (UINT64)Dev.Mmio, Dev.VramCpu, Dev.VramMc));
 
+  ps4_display_settle ();
   Status = AtomInit (&Dev);
   DEBUG ((DEBUG_INFO, "early display: ATOM init: %r\n", Status));
   if (!EFI_ERROR (Status)) {
@@ -170,6 +171,7 @@ ps4_display_early (
     Up |= PS4_ECON_UP_SURFACE;
   }
 
+  ps4_display_settle ();
   /* the bridge locks to the link trained above: without it, leave both to Ps4DisplayDxe */
   Status = (Up & PS4_ECON_UP_CRTC) ? Ps4BridgeBringUp () : EFI_NOT_STARTED;
   DEBUG ((DEBUG_INFO, "early display: bridge bring-up: %r\n", Status));

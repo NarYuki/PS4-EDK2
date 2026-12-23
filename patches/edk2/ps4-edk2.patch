@@ -1494,51 +1494,6 @@ index 0000000..5153acc
 +
 +[LibraryClasses]
 +  BaseLib
-diff --git a/UefiPayloadPkg/UefiPayloadEntry/UniversalPayloadEntry.c b/UefiPayloadPkg/UefiPayloadEntry/UniversalPayloadEntry.c
-index 3f71e69..d26111a 100644
---- a/UefiPayloadPkg/UefiPayloadEntry/UniversalPayloadEntry.c
-+++ b/UefiPayloadPkg/UefiPayloadEntry/UniversalPayloadEntry.c
-@@ -458,6 +458,27 @@ BuildHobs (
- 
-   @retval      It will not return if SUCCESS, and return error when passing bootloader parameter.
- **/
-+
-+//
-+// PS4 bring-up: raw UART checkpoints (bypass SerialPortLib/DebugLib).
-+//
-+STATIC VOID
-+Ps4Mark (
-+  IN CHAR8  C
-+  )
-+{
-+  volatile UINT32  *Uart = (volatile UINT32 *)(UINTN)0xd0340000;
-+  UINTN            Wait;
-+
-+  for (Wait = 0; Wait < 1000000; Wait++) {
-+    if (Uart[5] & 0x20) {
-+      break;
-+    }
-+  }
-+
-+  Uart[0] = (UINT8)C;
-+}
-+
- EFI_STATUS
- EFIAPI
- _ModuleEntryPoint (
-@@ -469,10 +490,12 @@ _ModuleEntryPoint (
-   EFI_PEI_HOB_POINTERS        Hob;
-   EFI_FIRMWARE_VOLUME_HEADER  *DxeFv;
- 
-+  Ps4Mark ('A');
-   mHobList = (VOID *)BootloaderParameter;
-   DxeFv    = NULL;
-   // Call constructor for all libraries
-   ProcessLibraryConstructorList ();
-+  Ps4Mark ('B');
- 
-   DEBUG ((DEBUG_INFO, "Entering Universal Payload...\n"));
-   DEBUG ((DEBUG_INFO, "sizeof(UINTN) = 0x%x\n", sizeof (UINTN)));
 diff --git a/UefiPayloadPkg/UefiPayloadPkg.dsc b/UefiPayloadPkg/UefiPayloadPkg.dsc
 index 1fbee98..0102225 100644
 --- a/UefiPayloadPkg/UefiPayloadPkg.dsc
