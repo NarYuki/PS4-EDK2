@@ -370,10 +370,6 @@ ssize_t firmware_extract(void *dest)
 
     // Yeah, this calls it Starsha... Liverpool, Starsha, ThebeJ, whatever.
     struct fw_info_t *info = get_fw_info();
-    if (!info) {
-        kern.printf("firmware_extract: Could not locate firmware table");
-        return -1;
-    }
     const struct fw_expected_sizes_t *fw_sizes = get_fw_expected_sizes();
 	
 	//Eap hdd key
@@ -390,6 +386,14 @@ ssize_t firmware_extract(void *dest)
     cpio_hdr(&p, "lib/firmware/edid/my_edid.bin", FILE, edid_sz);
 	copy_edid(&p, edid_sz);
     
+    // The drive key above must reach the UEFI whatever happens to the GPU
+    // firmware: on a failure the archive ends here, without any GPU file.
+    u8 *gpu_start = p;
+    if (!info) {
+        kern.printf("firmware_extract: Could not locate firmware table\n");
+        goto no_gpu;
+    }
+
     char dir[7];
     if (kern.gpu_devid_is_9924 && kern.gpu_devid_is_9924())
       kern.snprintf(dir, sizeof(dir), "amdgpu");
@@ -406,7 +410,7 @@ ssize_t firmware_extract(void *dest)
     cpio_hdr(&p, pfp_path, FILE, FW_HEADER_SIZE + fw_sizes->pfp);
     u8 *pfp = p;
     if (!copy_gfx_firmware(&p, "PFP", info->pfp, fw_sizes->pfp))
-        return -1;
+        goto no_gpu;
     patch_fw(pfp, pfp_nop_handler, sizeof(pfp_nop_handler));
 
     char me_path[64];
@@ -414,7 +418,7 @@ ssize_t firmware_extract(void *dest)
     kern.printf("firmware_extract: Extract %s \n", me_path);
     cpio_hdr(&p, me_path, FILE, FW_HEADER_SIZE + fw_sizes->me);
     if (!copy_gfx_firmware(&p, "ME", info->me, fw_sizes->me))
-        return -1;
+        goto no_gpu;
 
     char ce_path[64];
     kern.snprintf(ce_path, sizeof(ce_path), "%s%s_ce.bin", dir_path, get_gpu_name());
@@ -422,7 +426,7 @@ ssize_t firmware_extract(void *dest)
     cpio_hdr(&p, ce_path, FILE, FW_HEADER_SIZE + fw_sizes->ce);
     u8 *ce = p;
     if (!copy_gfx_firmware(&p, "CE", info->ce, fw_sizes->ce))
-        return -1;
+        goto no_gpu;
     patch_fw(ce, ce_nop_handler, sizeof(ce_nop_handler));
 
     char mec_path[64];
@@ -431,7 +435,7 @@ ssize_t firmware_extract(void *dest)
     cpio_hdr(&p, mec_path, FILE, FW_HEADER_SIZE + fw_sizes->mec1);
     u8 *mec1 = p;
     if (!copy_gfx_firmware(&p, "MEC", info->mec1, fw_sizes->mec1))
-        return -1;
+        goto no_gpu;
     patch_fw(mec1, mec_nop_handler, sizeof(mec_nop_handler));
 
     char mec2_path[64];
@@ -440,7 +444,7 @@ ssize_t firmware_extract(void *dest)
     cpio_hdr(&p, mec2_path, FILE, FW_HEADER_SIZE + fw_sizes->mec2);
     u8 *mec2 = p;
     if (!copy_gfx_firmware(&p, "MEC2", info->mec2, fw_sizes->mec2))
-        return -1;
+        goto no_gpu;
     patch_fw(mec2, mec_nop_handler, sizeof(mec_nop_handler));
 
     char rlc_path[64];
@@ -448,21 +452,28 @@ ssize_t firmware_extract(void *dest)
     kern.printf("firmware_extract: Extract %s \n", rlc_path);
     cpio_hdr(&p, rlc_path, FILE, FW_HEADER_SIZE + fw_sizes->rlc);
     if (!copy_rlc_firmware(&p, "RLC", info->rlc, fw_sizes->rlc))
-        return -1;
+        goto no_gpu;
 
     char sdma_path[64];
     kern.snprintf(sdma_path, sizeof(sdma_path), "%s%s_sdma.bin", dir_path,  get_gpu_name());
     kern.printf("firmware_extract: Extract %s \n", sdma_path);
     cpio_hdr(&p, sdma_path, FILE, FW_HEADER_SIZE + fw_sizes->sdma0);
     if (!copy_sdma_firmware(&p, "SDMA", info->sdma0, fw_sizes->sdma0, 0))
-        return -1;
+        goto no_gpu;
 
     char sdma1_path[64];
     kern.snprintf(sdma1_path, sizeof(sdma1_path), "%s%s_sdma1.bin", dir_path,  get_gpu_name());
     kern.printf("firmware_extract: Extract %s \n", sdma1_path);
     cpio_hdr(&p, sdma1_path, FILE, FW_HEADER_SIZE + fw_sizes->sdma1);
     if (!copy_sdma_firmware(&p, "SDMA1", info->sdma1, fw_sizes->sdma1, 1))
-        return -1;
+        goto no_gpu;
+    goto done;
+
+no_gpu:
+    kern.printf("firmware_extract: no GPU firmware, passing on the rest\n");
+    p = gpu_start;
+
+done:
     cpio_hdr(&p, "TRAILER!!!", FILE, 0);
 
     size_t size = p - (u8*)dest;
