@@ -41,6 +41,19 @@ index c337f15..5ae9d9d 100644
    }
  
  ON_EXIT:
+diff --git a/MdeModulePkg/Library/GptLib/Gpt.c b/MdeModulePkg/Library/GptLib/Gpt.c
+index 9c9e541..e3b20c4 100644
+--- a/MdeModulePkg/Library/GptLib/Gpt.c
++++ b/MdeModulePkg/Library/GptLib/Gpt.c
+@@ -182,7 +182,7 @@ PartitionValidGptTable (
+   // primary but not for the backup, whose array follows the usable region.
+   //
+   if ((PartHdr->Header.Signature != EFI_PTAB_HEADER_ID) ||
+-      (PartHdr->Header.Revision != GPT_HEADER_REVISION_V1) ||
++      (PartHdr->Header.Revision < GPT_HEADER_REVISION_V1) ||   // PS4: some internal drives say 2.0
+       (PartHdr->Header.HeaderSize < GPT_HEADER_MIN_SIZE) ||
+       !PartitionCheckCrc (BlockSize, &PartHdr->Header) ||
+       (PartHdr->MyLBA != Lba) ||
 diff --git a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c b/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
 index 5c0bd05..f17266b 100644
 --- a/MdeModulePkg/Universal/Variable/RuntimeDxe/Variable.c
