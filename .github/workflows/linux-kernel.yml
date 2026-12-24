@@ -1,0 +1,103 @@
+name: linux-kernel
+
+# Builds a UEFI-bootable unified PS4 Linux kernel (Aeolia / Belize / Baikal) on a
+# GitHub-hosted runner by applying patches/linux/ps4-efistub-subarch.patch,
+# patches/linux/ps4-efi-reboot.patch, and patches/linux/uefi.cfg on top of the
+# pinned rmuxnet/linux PS4 tree (GPL-2.0, no proprietary firmware blobs embedded).
+# Manual only; outputs vmlinuz-ps4-uefi.efi + modules tarball as a workflow artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: Branch or commit to build from gitlab.com/rmuxnet/linux (empty uses pinned LINUX_COMMIT)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-kernel-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+env:
+  LINUX_REPO: https://gitlab.com/rmuxnet/linux.git
+  LINUX_BRANCH: ps4/7.3.8
+  LINUX_COMMIT: 50006a3ad971248c2f92e138d4f2932999196e77
+
+jobs:
+  linux-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Packages
+        run: |
+          sudo apt-get -o DPkg::Lock::Timeout=120 update
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y \
+            bc bison build-essential cpio flex gawk git kmod libelf-dev libssl-dev \
+            llvm lld clang python3 zstd
+
+      - name: Clone PS4 Linux kernel
+        env:
+          INPUT_REF: ${{ inputs.kernel_ref }}
+        run: |
+          REF="${INPUT_REF:-$LINUX_COMMIT}"
+          mkdir -p linux-src
+          git -C linux-src init -q
+          git -C linux-src remote add origin "$LINUX_REPO"
+          git -C linux-src fetch --depth 1 origin "$REF"
+          git -C linux-src checkout -q FETCH_HEAD
+          git -C linux-src rev-parse HEAD
+
+      - name: Apply PS4-EDK2 UEFI patches
+        run: |
+          git -C linux-src apply --check "$PWD/patches/linux/ps4-efistub-subarch.patch"
+          git -C linux-src apply "$PWD/patches/linux/ps4-efistub-subarch.patch"
+          git -C linux-src apply --check "$PWD/patches/linux/ps4-efi-reboot.patch"
+          git -C linux-src apply "$PWD/patches/linux/ps4-efi-reboot.patch"
+
+      - name: Configure kernel for UEFI boot
+        run: |
+          cp linux-src/config linux-src/.config
+          apply_cfg() {
+            local file="$1" action name value
+            while read -r action name value || [[ -n "$action" ]]; do
+              [[ -z "$action" || "$action" == \#* ]] && continue
+              case "$action" in
+                enable)  linux-src/scripts/config --file linux-src/.config --enable  "$name" ;;
+                disable) linux-src/scripts/config --file linux-src/.config --disable "$name" ;;
+                set-val) linux-src/scripts/config --file linux-src/.config --set-val "$name" "$value" ;;
+                set-str) linux-src/scripts/config --file linux-src/.config --set-str "$name" "${value//\"/}" ;;
+                *) echo "Unsupported action: $action" >&2; exit 1 ;;
+              esac
+            done < "$file"
+          }
+          if [[ -f linux-src/configs/base.cfg ]]; then
+            apply_cfg linux-src/configs/base.cfg
+          fi
+          apply_cfg patches/linux/uefi.cfg
+          make -C linux-src LLVM=1 olddefconfig
+          grep -E '^CONFIG_(X86_PS4|EFI|EFI_STUB|EFIVAR_FS|FB_EFI|DRM_AMDGPU|EXTRA_FIRMWARE)=' linux-src/.config
+
+      - name: Build kernel and modules
+        run: |
+          export KCFLAGS="-march=btver2 -mtune=btver2 -Os"
+          export KAFLAGS="-march=btver2 -mtune=btver2"
+          make -C linux-src LLVM=1 -j"$(nproc)" bzImage modules
+          KREL="$(make -s -C linux-src LLVM=1 kernelrelease)"
+          echo "KREL=$KREL" >> "$GITHUB_ENV"
+          mkdir -p out/modroot
+          cp linux-src/arch/x86/boot/bzImage out/vmlinuz-ps4-uefi.efi
+          cp linux-src/.config out/config-ps4-uefi
+          make -C linux-src LLVM=1 INSTALL_MOD_PATH="$PWD/out/modroot" INSTALL_MOD_STRIP=1 modules_install
+          tar -C out/modroot -czf "out/modules-${KREL}.tar.gz" lib/modules
+          rm -rf out/modroot
+          (cd out && sha256sum vmlinuz-ps4-uefi.efi "modules-${KREL}.tar.gz" config-ps4-uefi > SHA256SUMS.txt)
+          cat out/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ps4-linux-uefi-${{ env.KREL }}
+          path: out/
+          retention-days: 30
