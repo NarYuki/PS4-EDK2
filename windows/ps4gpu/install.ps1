@@ -1,4 +1,4 @@
-# Install ps4gpu (display driver for the PS4 GPU 1002:9923, stage 0: display-only)
+# Install ps4gpu (display driver for the PS4 GPU 1002:9920/9922/9923, stage 0: display-only)
 # on the PS4's Windows.  Run as Administrator from the package folder (install.cmd
 # does that).  Needs test-signing: bcdedit /set testsigning on, then reboot.
 # Everything is logged to install.log next to this script.
@@ -6,9 +6,9 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 Start-Transcript -Path (Join-Path $PSScriptRoot 'install.log') -Force | Out-Null
 try {
-    $gpu = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'PCI\VEN_1002&DEV_9923*')
+    $gpu = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^PCI\\VEN_1002&DEV_992[023](?:&|$)')
     if (-not $gpu) {
-        Write-Host 'No PCI\VEN_1002&DEV_9923 device is present.'
+        Write-Host 'No PS4 Liverpool GPU (PCI\VEN_1002&DEV_9920/9922/9923) device is present.'
         throw 'nothing to install on'
     }
 
@@ -116,7 +116,11 @@ try {
 public static extern bool UpdateDriverForPlugAndPlayDevices(System.IntPtr hwnd, string hardwareId, string infPath, uint flags, out bool reboot);
 '@
     $ids = @($gpu | ForEach-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_HardwareIds).Data } |
-        Where-Object { $_ -match '^PCI\\VEN_1002&DEV_9923&SUBSYS_[0-9A-F]{8}$' } | Select-Object -Unique)
+        Where-Object { $_ -match '^PCI\\VEN_1002&DEV_992[023]&SUBSYS_[0-9A-F]{8}$' } | Select-Object -Unique)
+    if (-not $ids) {
+        $ids = @($gpu | ForEach-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_HardwareIds).Data } |
+            Where-Object { $_ -match '^PCI\\VEN_1002&DEV_992[023]$' } | Select-Object -Unique)
+    }
     if (-not $ids) { $ids = @('PCI\VEN_1002&DEV_9923&SUBSYS_99231002') }
     $forced = $false
     foreach ($id in $ids) {

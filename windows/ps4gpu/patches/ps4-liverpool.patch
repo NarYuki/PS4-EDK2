@@ -1890,8 +1890,8 @@ index 000000000..65db87c38
 +                                                &bytes);
 +    Device->PciId = NT_SUCCESS(status) && bytes == sizeof(pci) ? pci : 0;
 +    GuardLog("liverpool: PCI %04lX:%04lX, read 0x%08X", Device->PciId & 0xFFFFu, Device->PciId >> 16, (ULONG)status);
-+    if (Device->PciId != LIVERPOOL_PCI_ID) {
-+        GuardLog("liverpool: this image starts 1002:9923 only");
++    if (!LIVERPOOL_IS_PCI_ID(Device->PciId)) {
++        GuardLog("liverpool: this image starts 1002:9920/9922/9923 only");
 +        status = STATUS_NOT_SUPPORTED;
 +        goto failed;
 +    }
@@ -2069,7 +2069,7 @@ new file mode 100644
 index 000000000..07ccad434
 --- /dev/null
 +++ b/driver/kmd/liverpool.h
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,129 @@
 +// SPDX-License-Identifier: MIT
 +// Liverpool (PS4) chip layer of the ps4gpu port. Derived in part from the MIT-licensed Linux amdgpu driver
 +// (Copyright Advanced Micro Devices, Inc.); usable outside the PolyForm-NC tree it is compiled into.
@@ -2105,6 +2105,7 @@ index 000000000..07ccad434
 +#define LVP_VM_VA_BITS       (12u + 9u + LVP_VM_ROOT_BITS)
 +
 +#define LIVERPOOL_PCI_ID 0x99231002ul           // configuration dword 0: vendor 1002 low, device 9923 high
++#define LIVERPOOL_IS_PCI_ID(id) ((id) == 0x99201002ul || (id) == 0x99221002ul || (id) == 0x99231002ul)
 +
 +// guard.c: the value a setting reads as on a Liverpool image, whatever the registry holds. TRUE when the name is
 +// one this policy decides. Any IRQL, no registry.

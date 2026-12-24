@@ -18,8 +18,8 @@
 param([Parameter(Mandatory)][ValidateRange(0, 8)][int]$Stage)
 Start-Transcript -Path (Join-Path $PSScriptRoot 'set-stage.log') -Force | Out-Null
 try {
-    $gpu = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'PCI\VEN_1002&DEV_9923*')[0]
-    if (-not $gpu) { throw 'no PCI\VEN_1002&DEV_9923 device is present' }
+    $gpu = @(Get-PnpDevice -PresentOnly | Where-Object InstanceId -match '^PCI\\VEN_1002&DEV_992[023](?:&|$)')[0]
+    if (-not $gpu) { throw 'no PS4 Liverpool GPU (PCI\VEN_1002&DEV_9920/9922/9923) device is present' }
     $service = (Get-PnpDeviceProperty -InstanceId $gpu.InstanceId -KeyName DEVPKEY_Device_Service).Data
     if ($service -ne 'ps4gpu') { throw "the GPU is driven by '$service', not by ps4gpu: run install.cmd first" }
     $driver = (Get-PnpDeviceProperty -InstanceId $gpu.InstanceId -KeyName DEVPKEY_Device_Driver).Data

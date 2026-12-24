@@ -1,5 +1,5 @@
-; ps4gpu: display driver for the PlayStation 4 GPU ("Liverpool", PCI 1002:9923), stages 0 and 1.
-; Test-signed.  Matches exactly one device.
+; ps4gpu: display driver for the PlayStation 4 GPU ("Liverpool", PCI 1002:9920/9922/9923), stages 0 and 1.
+; Test-signed.  Matches Liverpool GPUs (CUH-10xx/11xx, CUH-12xx, Slim).
 ;
 ; THIS FILE IS A TEMPLATE.  build.sh writes the installable out/package/ps4gpu.inf from it:
 ; the line "@STATE_DEFAULTS@" below is replaced by the [AmdgpuStateDefaults] section that the
@@ -60,6 +60,10 @@ ps4gpu_gl32.dll = 1
 [Models.NTamd64.10.0...19041]
 %DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9923&SUBSYS_99231002
 %DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9923
+%DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9922&SUBSYS_99221002
+%DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9922
+%DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9920&SUBSYS_99201002
+%DeviceName% = Ps4Gpu_Install, PCI\VEN_1002&DEV_9920
 
 [Ps4Gpu_Install]
 FeatureScore = F8
