@@ -57,24 +57,24 @@ The system software and PS4-EDK2 versions that were reported to work. “—” 
 | --- | --- | --- | --- |
 | **PS4 Slim** | | | |
 | CUH-2015A | 12.52, 13.02 | v1.0.0, v1.0.6b8 | ✅ Windows runs |
-| CUH-2016A | — | — | ❌ No picture |
+| CUH-2016A | — | — | ❌ No display output |
 | CUH-2016B | — | — | ⚠️ Up to Windows Setup |
 | CUH-2100A | 12.50 | v1.0.6b3 | ✅ Windows and GPU driver run (our console) |
 | CUH-2115B | — | — | ❌ Stops at the logo |
 | CUH-2116A | — | — | ⚠️ Up to Windows Setup |
 | CUH-2215B | 14.04 | v1.0.6b8 | ✅ Reported as working |
 | CUH-2216A | 11.00, 14.04 | v1.0.4, v1.0.6b8 | ✅ Belize: Windows runs<br>⚠️ Baikal: up to Windows Setup |
-| CUH-2216B | 13.02 | v1.0.6b8 | ✅ Belize: Windows runs<br>❌ Baikal: no picture |
+| CUH-2216B | 13.02 | v1.0.6b8 | ✅ Belize: Windows runs<br>❌ Baikal: no display output |
 | **PS4 Fat** | | | |
-| CUH-1000A | — | — | ❌ No picture |
+| CUH-1000A | — | — | ❌ No display output |
 | CUH-1108 | — | — | ⚠️ UEFI only (no AMD-V) |
-| CUH-1115A | — | — | ❌ No picture |
-| CUH-1116A | — | — | ❌ No picture |
+| CUH-1115A | — | — | ❌ No display output |
+| CUH-1116A | — | — | ❌ No display output |
 | CUH-1116B | — | — | ⚠️ UEFI only (no AMD-V) |
 | CUH-12xx | 9.00 | v1.0.4 | ✅ Windows runs, no GPU driver |
-| CUH-1209A | — | — | ❌ No picture |
+| CUH-1209A | — | — | ❌ No display output |
 | **PS4 Pro** | | | |
-| CUH-7208B | — | — | ❌ Striped picture |
+| CUH-7208B | — | — | ❌ Stripes on the screen |
 | CUH-7209B | — | — | ⚠️ Up to Windows Setup |
 | CUH-7216B | — | — | ⚠️ Up to Windows Setup |
 
