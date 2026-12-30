@@ -134,6 +134,11 @@ HvXhcWatch (
       HvPuts ("PS4HV xhci: interrupt pending without delivery, sent by the watchdog\n");
     }
 
+    if (gHvBaikalGlue != 0) {
+      *(volatile UINT32 *)(UINTN)(gHvBaikalGlue + 0x110084) = 3;
+      (VOID)*(volatile UINT32 *)(UINTN)(gHvBaikalGlue + 0x110088);
+    }
+
     Kick ((UINT32)Msi, (UINT32)(Msi >> 32));
     mSince = Now;
   }

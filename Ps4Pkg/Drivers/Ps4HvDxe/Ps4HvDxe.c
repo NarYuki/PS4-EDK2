@@ -47,7 +47,7 @@
 UINT64 EFIAPI HvExitC (UINT8 *Vmcb, VOID *G);
 extern UINT8  HvApStart[], HvApEnd[], HvApGdtrBase[], HvApPm32Off[], HvApBaseImm[], HvApLm64Off[], HvApLm64Entry[], HvApPm32Entry[], HvApCr3[], HvApTarget[], HvApTable[];
 extern UINT8  HvApMain[];
-extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvXhcMsi[], HvXhcMsiOff[], HvXhcPmOff[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
+extern UINT8  HvBlobStart[], HvBlobEnd[], HvEnter[], HvHalt[], HvGhostMask[], HvGlueMsi[], HvBaikalGlue[], HvXhcMsi[], HvXhcMsiOff[], HvXhcPmOff[], HvUart[], HvNoClass[], HvBar147[], HvBar14[], HvBar14Mask[], HvExitCPtr[], HvArmPtr[], HvNvmeCfgPtr[], HvRtcPtr[], HvCfgLog[];
 extern UINT32 mHvArmed;
 extern UINT8  HvTailPtr[], HvPutcPtr[], HvFlushPtr[], HvLeavePtr[], HvIoCorePtr[], HvIoCoreId[], HvIoCoreIdtr[], HvNmiIret[];
 
@@ -84,6 +84,7 @@ STATIC UINT32   mQemuAhciCfg, mQemuAhciMsi;                                // te
 extern volatile UINT64  *gHvXhcMsi;                                       // HvXhc.c
 STATIC UINT64   mGlueMsi;                                                  // Aeolia/Belize glue MSI block
 #endif
+UINT64          gHvBaikalGlue;                                             // Baikal 00:14.4 BAR2 (0 on Aeolia/Belize)
 STATIC BOOLEAN  mRtc = TRUE;                                               // hv.rtc: MC146818 on 0x70-0x73
 #define HV_IOCORE_APIC  7                        // the CPU kept from the OS for disk I/O (hv.iocore)
 UINT32          mHvGuestAps = 7;
@@ -1169,16 +1170,19 @@ HvLaunch (
     ((UINT32 *)(Blob + (HvBar147 - HvBlobStart)))[B] = IoRead32 (0xCFC);
   }
   {
-    // Aeolia/Belize glue: 00:14.4 BAR4, MSI block at +0x1C8400 (Linux sb-aeolia.c).  Baikal's glue is BAR2 and its
-    // MSI registers are elsewhere (BAR4 is its chip ID): no glue MSI there, as with a BAR4 of 0.
-    UINT64  Bar4 = Ps4SbIsBaikal () ? 0 : (Cf8Read (0x14, 4, 0x20) & ~0xFull);
+    // Aeolia/Belize glue: 00:14.4 BAR4, MSI block at +0x1C8400 (Linux sb-aeolia.c).
+    // Baikal glue: 00:14.4 BAR2 (0x18), direct PCI MSIs with ACK at +0x110084/+0x110088.
+    UINT64  Bar4       = Ps4SbIsBaikal () ? 0 : (Cf8Read (0x14, 4, 0x20) & ~0xFull);
+    UINT64  BaikalBar2 = Ps4SbIsBaikal () ? (Cf8Read (0x14, 4, 0x18) & ~0xFull) : 0;
 
     *(UINT64 *)(Blob + (HvUart - HvBlobStart)) = Ps4SbGetUartBase ();
 
 #ifndef PS4_HV_QEMU
-    mGlueMsi = Bar4 ? Bar4 + 0x1C8400 : 0;
+    mGlueMsi      = Bar4 ? Bar4 + 0x1C8400 : 0;
+    gHvBaikalGlue = BaikalBar2;
 #endif
-    *(UINT64 *)(Blob + (HvGlueMsi - HvBlobStart)) = Bar4 ? Bar4 + 0x1C8400 : 0;
+    *(UINT64 *)(Blob + (HvGlueMsi - HvBlobStart))    = Bar4 ? Bar4 + 0x1C8400 : 0;
+    *(UINT64 *)(Blob + (HvBaikalGlue - HvBlobStart)) = BaikalBar2;
     gHvXhcMsi = (volatile UINT64 *)(Blob + (HvXhcMsi - HvBlobStart));   // the guest's 14.7 MSI, for HvXhcWatch
     {
       // where 14.7's MSI and power management capabilities are: 0x50 and 0x40 on Belize, 0xE0 and 0xF8 on Baikal
@@ -1199,7 +1203,7 @@ HvLaunch (
 
       DEBUG ((DEBUG_INFO, "PS4HV: 14.7 MSI address at %x, data at %x, power control at %x\n", Blob[HvXhcMsiOff - HvBlobStart], Blob[HvXhcMsiOff - HvBlobStart + 1], Blob[HvXhcPmOff - HvBlobStart]));
     }
-    DEBUG ((DEBUG_INFO, "PS4HV: glue MSI block at %lx (14.7 MSI mirrored)\n", Bar4 ? Bar4 + 0x1C8400 : 0));
+    DEBUG ((DEBUG_INFO, "PS4HV: glue MSI block at %lx (Baikal BAR2 %lx)\n", Bar4 ? Bar4 + 0x1C8400 : 0, BaikalBar2));
   }
   Ctx  = (HV_CTX *)(P + 1 * EFI_PAGE_SIZE);
   Gdt  = P + 2 * EFI_PAGE_SIZE;

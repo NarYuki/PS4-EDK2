@@ -155,12 +155,17 @@ Ps4IommuDxeEntry (
   UINT64      *Dte;
   UINT64      Cmd, Evt, Irt;
   UINTN       Id, T;
+  UINT32      SbId;
+  BOOLEAN     IsBaikal;
 
   // Sony southbridge glue present?
   IoWrite32 (0xCF8, 0x8000A400);
-  if ((IoRead32 (0xCFC) & 0xFFFF) != 0x104D) {
+  SbId = IoRead32 (0xCFC);
+  if ((SbId & 0xFFFF) != 0x104D) {
     return EFI_UNSUPPORTED;
   }
+
+  IsBaikal = ((SbId >> 16) == 0x90DB);
 
   DEBUG ((
     DEBUG_INFO,
@@ -190,12 +195,17 @@ Ps4IommuDxeEntry (
     Dte[Id * 4 + 1] = 1;                               // domain 1
   }
 
-  for (Id = DEVID_SB (0); Id <= DEVID_SB (7); Id++) {
-    Dte[Id * 4 + 2] = BIT0;                            // IV, no table: sends no interrupts of its own
-  }
-
   Dte[DEVID_SB (0) * 4 + 1] |= 3ULL << 40;             // SysMgt, IVRS setting 0x30 for 00:14.0
-  Dte[DEVID_SB (4) * 4 + 2]  = Irt | (IRT_ENTRIES_LOG << 1) | BIT0 | (2ULL << 60);   // IntCtl: remap
+  if (!IsBaikal) {
+    // Aeolia / Belize route every 00:14.x MSI through 00:14.4's interrupt remapping table.
+    // Baikal functions (14.1 GbE, 14.3 SDIO, 14.7 xHCI) deliver standard PCI MSIs directly
+    // under their own requester IDs, so leave IV=0 (forward unmapped) for 00:14.x on Baikal.
+    for (Id = DEVID_SB (0); Id <= DEVID_SB (7); Id++) {
+      Dte[Id * 4 + 2] = BIT0;                          // IV, no table: sends no interrupts of its own
+    }
+
+    Dte[DEVID_SB (4) * 4 + 2] = Irt | (IRT_ENTRIES_LOG << 1) | BIT0 | (2ULL << 60);    // IntCtl: remap
+  }
 
   AsmWbinvd ();                                        // tables in DRAM before the IOMMU walks them
 
@@ -221,7 +231,8 @@ Ps4IommuDxeEntry (
 
   DEBUG ((
     DEBUG_INFO,
-    "PS4IOMMU: on: tables %lx control %lx cmd head %lx status %lx\n",
+    "PS4IOMMU: on (%a): tables %lx control %lx cmd head %lx status %lx\n",
+    IsBaikal ? "Baikal direct MSI" : "Aeolia/Belize IRT",
     mTables,
     IoRd (R_CONTROL),
     IoRd (R_CMD_HEAD),
