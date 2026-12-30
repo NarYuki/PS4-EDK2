@@ -61,6 +61,7 @@ global ASM_PFX(HvHalt)
 global ASM_PFX(HvGhostMask)
 global ASM_PFX(HvCf8)
 global ASM_PFX(HvGlueMsi)
+global ASM_PFX(HvBaikalGlue)
 global ASM_PFX(HvXhcMsi)
 global ASM_PFX(HvXhcMsiOff)
 global ASM_PFX(HvXhcPmOff)
@@ -628,7 +629,7 @@ HvLoop:
     movzx   edx, byte [rel ASM_PFX(HvXhcMsiOff)]
     sub     edx, 4                          ; the capability's first register
     sub     eax, edx
-    cmp     eax, 0x0C
+    cmp     eax, 0x10                       ; include PVM mask register (0xF0 on Baikal)
     ja      .io_done
     mov     eax, 0x8000A700
     jmp     .msi_fn
@@ -670,6 +671,38 @@ HvLoop:
     shl     rax, 32
     or      rax, r8
     mov     [rel ASM_PFX(HvXhcMsi)], rax
+    ; Baikal 00:14.7 (104D:90DE): MSI capability at 0xE0 has per-vector masking
+    ; (0xF0 defaults to 0xFF from Orbis).  Like Linux ps4-southbridge-baikal.c
+    ; (baikal_msi_unmask / baikal_handle_edge_irq), unmask bits 0..2 when MSI is
+    ; enabled and clear the glue interrupt latch at BAR2 + 0x110084/0x110088.
+    mov     r8, [rel ASM_PFX(HvBaikalGlue)]
+    test    r8, r8
+    jz      .msi_restore_cf8
+    movzx   eax, byte [rel ASM_PFX(HvXhcMsiOff)]
+    sub     eax, 4
+    or      eax, 0x8000A700
+    mov     dx, 0xCF8
+    out     dx, eax
+    mov     dx, 0xCFC
+    in      eax, dx
+    bt      eax, 16                         ; MSI enable?
+    jnc     .msi_restore_cf8
+    bt      eax, 24                         ; Per-Vector Masking capable?
+    jnc     .msi_baikal_ack
+    movzx   ecx, byte [rel ASM_PFX(HvXhcMsiOff) + 1]
+    add     ecx, 4                          ; Mask Bits register (0xF0 on Baikal)
+    or      ecx, 0x8000A700
+    mov     dx, 0xCF8
+    mov     eax, ecx
+    out     dx, eax
+    mov     dx, 0xCFC
+    in      eax, dx
+    and     eax, ~7                         ; unmask subfunctions 0..2 (xHCI #1/AHCI/xHCI #2)
+    out     dx, eax
+.msi_baikal_ack:
+    mov     dword [r8 + 0x110084], 3        ; BAIKAL_ACK_WRITE: func 7
+    mov     eax, [r8 + 0x110088]            ; BAIKAL_ACK_READ
+.msi_restore_cf8:
     mov     eax, [rel ASM_PFX(HvCf8)]
     mov     dx, 0xCF8
     out     dx, eax
@@ -1143,8 +1176,9 @@ ASM_PFX(HvBar14):     times 48 dd 0
 ASM_PFX(HvBar14Mask): times 48 dd 0
 ASM_PFX(HvBar14Probe): times 48 dd 0
     align 8
-ASM_PFX(HvGlueMsi):   dq 0
-ASM_PFX(HvXhcMsi):    dq 0                   ; 14.7's MSI as the guest set it: data << 32 | address low
+ASM_PFX(HvGlueMsi):    dq 0
+ASM_PFX(HvBaikalGlue): dq 0                  ; Baikal 00:14.4 BAR2 (0 on Aeolia/Belize)
+ASM_PFX(HvXhcMsi):     dq 0                  ; 14.7's MSI as the guest set it: data << 32 | address low
 ASM_PFX(HvXhcMsiOff): db 0x54, 0x5C            ; 14.7's MSI address low and data in config space (Belize; patched)
 ASM_PFX(HvXhcPmOff):  db 0x44                  ; 14.7's power control register in config space (Belize; patched)
 ASM_PFX(HvUart):      dq 0xD0340000            ; console UART (Ps4SbGetUartBase, patched by Ps4HvDxe)

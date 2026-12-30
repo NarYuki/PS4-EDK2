@@ -177,6 +177,67 @@ STATIC UINT64 HvGva (UINT64 Cr3, UINT64 Va);
 **/
 STATIC
 VOID
+HvBaikalUsbRmw (
+  IN UINT64  Base,
+  IN UINT32  Off,
+  IN UINT32  Mask,
+  IN UINT32  Set
+  )
+{
+  volatile UINT32  *Reg = (volatile UINT32 *)(UINTN)(Base + Off);
+
+  *Reg = (*Reg & Mask) | Set;
+}
+
+/**
+  Baikal xHCI #1 (00:14.7 BAR0, Synopsys DWC3 wrapper) wipes its global bus
+  and PHY configuration registers on every USBCMD.HCRST hardware reset.
+  Re-apply ps4sb_baikal_usb_post_reset(xbar, 0) from Linux
+  drivers/mfd/ps4-southbridge-baikal.c right after HCRST completes.
+**/
+STATIC
+VOID
+HvBaikalXhcPostReset (
+  IN UINT64           Base,
+  IN volatile UINT8   *UsbCmd
+  )
+{
+  volatile UINT32  *Cmd  = (volatile UINT32 *)UsbCmd;
+  volatile UINT32  *Sts  = (volatile UINT32 *)(UsbCmd + 4);
+  UINT64           T0    = HvTsc ();
+  UINT64           Limit = (gHvTscPerSec != 0) ? (gHvTscPerSec / 10) : 160000000ULL;
+
+  while (((*Cmd & BIT1) != 0) && (HvTsc () - T0 < Limit)) {
+    __asm__ __volatile__ ("pause");
+  }
+
+  T0 = HvTsc ();
+  while (((*Sts & BIT11) != 0) && (HvTsc () - T0 < Limit)) {
+    __asm__ __volatile__ ("pause");
+  }
+
+  *(volatile UINT32 *)(UINTN)(Base + 0x100004) &= ~BIT1;
+  *(volatile UINT32 *)(UINTN)(Base + 0x100004) &= ~BIT17;
+
+  T0 = HvTsc ();
+  Limit = (gHvTscPerSec != 0) ? (gHvTscPerSec / 50) : 32000000ULL;   // 20 ms
+  while (HvTsc () - T0 < Limit) {
+    __asm__ __volatile__ ("pause");
+  }
+
+  // baikal_usb_gconfig(xbar, 0)
+  HvBaikalUsbRmw (Base, 0xC200, 0xFFFFC2FFU, 0x00001500U);
+  HvBaikalUsbRmw (Base, 0xC204, 0xFFFFC2FFU, 0x00001500U);
+  HvBaikalUsbRmw (Base, 0xC12C, 0xFFFFB800U, 0x00004010U);
+  *(volatile UINT32 *)(UINTN)(Base + 0xC100) = 0x0000000EU;
+  HvBaikalUsbRmw (Base, 0xC104, 0xFFFFF0FFU, 0x00000700U);
+  HvBaikalUsbRmw (Base, 0xC108, 0xF000FFFFU, 0x04100000U);
+  HvBaikalUsbRmw (Base, 0xC10C, 0xF007FFFFU, 0x04800000U);
+  HvPuts ("PS4HV: Baikal xHCI post-reset applied\n");
+}
+
+STATIC
+VOID
 HvXhcAckIp (
   IN UINT64  Base,
   IN UINT64  Off
@@ -187,6 +248,10 @@ HvXhcAckIp (
 
   if (Off == (UINT64)Rts + 0x20 + 0x18) {              // ERDP, low half
     *Iman = (*Iman & 2) | 1;                           // keep IE, write 1 to clear IP
+    if (gHvBaikalGlue != 0) {
+      *(volatile UINT32 *)(UINTN)(gHvBaikalGlue + 0x110084) = 3;   // BAIKAL_ACK_WRITE: func 7
+      (VOID)*(volatile UINT32 *)(UINTN)(gHvBaikalGlue + 0x110088); // BAIKAL_ACK_READ
+    }
   }
 }
 
@@ -555,6 +620,10 @@ HvXhcAccess (
       // initialisation's HCCPARAMS1 read.
       //
       if ((mHvXhcPte != 0) && (Size >= 4) && (Off == *(volatile UINT8 *)(UINTN)(Gpa & ~0xFFFULL))) {   // USBCMD
+        if ((gHvBaikalGlue != 0) && ((V & BIT1) != 0)) {
+          HvBaikalXhcPostReset (Gpa & ~0xFFFULL, M);
+        }
+
         UINT64  Pte = (((V & 3) == 1) ? 5 : 4) | (Gpa & ~0xFFFULL);   // RS and no HCRST: present, read-only
 
         if (*(volatile UINT64 *)(UINTN)mHvXhcPte != Pte) {

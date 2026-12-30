@@ -92,6 +92,7 @@ VOID     HvDiskNmiRearm (VOID);
 BOOLEAN  EFIAPI HvNvmeNmi (VOID);                // from the NMI exit: TRUE when the NMI was the disk's
 VOID     HvXhcWatch (VOID);                      // from every exit's tail: xHCI #1's interrupt watchdog (HvXhc.c)
 VOID     HvNvmeWatch (VOID);                     // from every exit's tail: a completion whose NMI got lost
+extern UINT64  gHvBaikalGlue;                    // Baikal 00:14.4 BAR2 (0 on Aeolia/Belize)
 
 // raw UART output that works on the host side and after ExitBootServices (HvExit.c)
 VOID  HvPuts (CONST CHAR8 *S);
